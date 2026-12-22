@@ -9,7 +9,7 @@ service cloud.firestore {
 
     // ─── Primitive Helpers ─────────────────────────────────────────────────
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function incoming() {
@@ -31,9 +31,10 @@ service cloud.firestore {
     function isVerifiedAdminEmail() {
       return isSignedIn()
         && request.auth.token.email_verified == true
+        && request.auth.token.email is string
         && (
-          request.auth.token.email == 'martinantoinede@gmail.com'
-          || request.auth.token.email == 'keanu111400@gmail.com'
+          request.auth.token.email.lower() == 'martinantoinede@gmail.com'
+          || request.auth.token.email.lower() == 'keanu111400@gmail.com'
         );
     }
 
@@ -115,11 +116,11 @@ service cloud.firestore {
         && isOptionalString(data, 'lastCheckInDate', 32)
         && isOptionalNumber(data, 'totalCheckIns', 0, 50000)
         && isOptionalNumber(data, 'xp', 0, 50000000)
-        && isOptionalNumber(data, 'level', 1, 500)
+        && isOptionalNumber(data, 'level', 0, 500)
         && isOptionalString(data, 'memberCode', 64)
         && isOptionalBool(data, 'eliteUnlocked')
         && isOptionalString(data, 'eliteTier', 64)
-        && isOptionalNumber(data, 'earningMultiplier', 1, 20)
+        && isOptionalNumber(data, 'earningMultiplier', 0, 20)
         && isOptionalNumber(data, 'personalDailyCap', 0, 1000000)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -313,7 +314,14 @@ service cloud.firestore {
           isAdmin()
           || (
             isOwner(uid)
-            && incoming().approved == false
+            && (
+              incoming().approved == false
+              || (
+                incoming().approved == true
+                && exists(/databases/$(database)/documents/platform/config)
+                && get(/databases/$(database)/documents/platform/config).data.requireAdminApproval == false
+              )
+            )
             && incoming().bonusCredited == false
             && incoming().balance == 0
             && incoming().points == 0
@@ -326,33 +334,75 @@ service cloud.firestore {
 
       allow update: if isValidId(uid)
         && isValidUserProfile(incoming(), uid)
-        && incoming().uid == existing().uid
-        && incoming().numericId == existing().numericId
-        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin()
+          (
+            isAdmin()
+            && (!('uid' in existing()) || !(existing().uid is string) || incoming().uid == existing().uid)
+            && (!('numericId' in existing()) || !(existing().numericId is number) || existing().numericId < 1 || incoming().numericId == existing().numericId)
+            && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
+          )
           || (
             isOwner(uid)
-            && incoming().approved == existing().approved
-            && incoming().bonusCredited == existing().bonusCredited
-            && incoming().email == existing().email
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && (!('uid' in existing()) || !(existing().uid is string) || incoming().uid == existing().uid)
+            && (!('numericId' in existing()) || !(existing().numericId is number) || existing().numericId < 1 || incoming().numericId == existing().numericId)
+            && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
+            && (!('approved' in existing()) || !(existing().approved is bool) || incoming().approved == existing().approved)
+            && (!('bonusCredited' in existing()) || !(existing().bonusCredited is bool) || incoming().bonusCredited == existing().bonusCredited)
+            && (!('email' in existing()) || !(existing().email is string) || incoming().email == existing().email)
+            && incoming().balance == existing().balance
+            && incoming().points == existing().points
+            && incoming().diff(existing()).addedKeys().hasOnly([
               'name', 'city', 'preferredLang', 'preferredCurrency', 'updatedAt'
             ])
+            && incoming().diff(existing()).changedKeys().hasOnly([
+              'name', 'city', 'preferredLang', 'preferredCurrency', 'updatedAt'
+            ])
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'city', 'preferredLang', 'preferredCurrency', 'updatedAt'
+              ])
+              || !existing().keys().hasOnly([
+                'uid', 'numericId', 'name', 'email', 'city', 'preferredLang', 'preferredCurrency',
+                'approved', 'bonusCredited', 'balance', 'points', 'merchandise', 'exclusiveAccess',
+                'eventPasses', 'badges', 'volunteerCount', 'volunteerTotalEur', 'checkInStreak',
+                'lastCheckInDate', 'totalCheckIns', 'xp', 'level', 'memberCode', 'eliteUnlocked',
+                'eliteTier', 'earningMultiplier', 'personalDailyCap', 'createdAt', 'updatedAt'
+              ])
+            )
           )
           || (
             isOwner(uid)
             && existing().approved == true
+            && (!('uid' in existing()) || !(existing().uid is string) || incoming().uid == existing().uid)
+            && (!('numericId' in existing()) || !(existing().numericId is number) || existing().numericId < 1 || incoming().numericId == existing().numericId)
+            && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
             && incoming().approved == existing().approved
             && incoming().bonusCredited == existing().bonusCredited
             && incoming().email == existing().email
-            && incoming().balance <= existing().balance + 5000
-            && (!('xp' in existing()) || !('xp' in incoming()) || incoming().xp <= existing().xp + 1000)
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && incoming().balance <= existing().balance + 100000
+            && (!('xp' in existing()) || !(existing().xp is number) || !('xp' in incoming()) || incoming().xp <= existing().xp + 1000)
+            && incoming().diff(existing()).addedKeys().hasOnly([
               'balance', 'points', 'checkInStreak', 'lastCheckInDate', 'totalCheckIns',
               'badges', 'xp', 'level', 'eliteUnlocked', 'eliteTier', 'updatedAt'
             ])
+            && incoming().diff(existing()).changedKeys().hasOnly([
+              'balance', 'points', 'checkInStreak', 'lastCheckInDate', 'totalCheckIns',
+              'badges', 'xp', 'level', 'eliteUnlocked', 'eliteTier', 'updatedAt'
+            ])
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'balance', 'points', 'checkInStreak', 'lastCheckInDate', 'totalCheckIns',
+                'badges', 'xp', 'level', 'eliteUnlocked', 'eliteTier', 'updatedAt'
+              ])
+              || !existing().keys().hasOnly([
+                'uid', 'numericId', 'name', 'email', 'city', 'preferredLang', 'preferredCurrency',
+                'approved', 'bonusCredited', 'balance', 'points', 'merchandise', 'exclusiveAccess',
+                'eventPasses', 'badges', 'volunteerCount', 'volunteerTotalEur', 'checkInStreak',
+                'lastCheckInDate', 'totalCheckIns', 'xp', 'level', 'memberCode', 'eliteUnlocked',
+                'eliteTier', 'earningMultiplier', 'personalDailyCap', 'createdAt', 'updatedAt'
+              ])
+            )
           )
         );
 
@@ -537,16 +587,25 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(msgId)
-        && isValidSupportMessage(incoming())
-        && incoming().ownerUid == existing().ownerUid
-        && incoming().numericId == existing().numericId
-        && incoming().createdAt == existing().createdAt
         && (
-          isAdmin()
+          (
+            isAdmin()
+            && incoming().readByAdmin is bool
+            && incoming().diff(existing()).affectedKeys().hasOnly(['readByAdmin'])
+          )
           || (
-            isSignedIn()
-            && existing().ownerUid == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['readByUser'])
+            isValidSupportMessage(incoming())
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().numericId == existing().numericId
+            && incoming().createdAt == existing().createdAt
+            && (
+              isAdmin()
+              || (
+                isSignedIn()
+                && existing().ownerUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['readByUser'])
+              )
+            )
           )
         );
       allow delete: if isValidId(msgId) && isAdmin();
@@ -588,9 +647,7 @@ service cloud.firestore {
         && (isAdmin() || isSignedIn());
       allow update: if isValidId(notifId)
         && isAdmin()
-        && isValidAdminNotification(incoming())
-        && incoming().numericId == existing().numericId
-        && incoming().createdAt == existing().createdAt
+        && incoming().readByAdmin is bool
         && incoming().diff(existing()).affectedKeys().hasOnly(['readByAdmin']);
       allow delete: if isValidId(notifId) && isAdmin();
     }

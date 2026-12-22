@@ -4,7 +4,6 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Award,
-  Building2,
   CheckCircle2,
   CreditCard,
   Disc3,
@@ -264,7 +263,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [convertPtsInput, setConvertPtsInput] = useState('100');
   const [convertingPts, setConvertingPts] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState('10000');
-  const [withdrawMethod, setWithdrawMethod] = useState('SEPA Bank Transfer');
+  const [withdrawMethod, setWithdrawMethod] = useState('Direct Account Payout');
   const [withdrawDest, setWithdrawDest] = useState('');
   const [selectedMethodId, setSelectedMethodId] = useState<number | null>(null);
   const [submittingWithdraw, setSubmittingWithdraw] = useState(false);
@@ -286,7 +285,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   // Auto-select default saved payout method when payoutMethods changes
   useEffect(() => {
     if (payoutMethods.length === 0) {
-      setSelectedMethodId(null);
+      setSelectedMethodId((prev) => (prev === null ? prev : null));
       return;
     }
     const chosen =
@@ -294,13 +293,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       payoutMethods.find((m) => m.isDefault) ||
       payoutMethods[0];
     if (chosen) {
-      setSelectedMethodId(chosen.id);
+      if (chosen.id !== selectedMethodId) {
+        setSelectedMethodId(chosen.id);
+      }
       setWithdrawMethod(
         chosen.kind === 'card'
           ? `Card Payout (${chosen.brand || 'Card'})`
           : chosen.kind === 'wallet'
             ? `Digital Wallet (${chosen.institution})`
-            : `Bank Transfer (${chosen.institution})`
+            : `Direct Payout (${chosen.institution})`
       );
       setWithdrawDest(`${chosen.label} · ${chosen.maskedRef} (${chosen.accountHolder})`);
     }
@@ -377,17 +378,24 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     return () => window.clearInterval(t);
   }, [surgeEndsAt]);
 
+  const onResetExpiredClicksRef = useRef(onResetExpiredClicks);
+  onResetExpiredClicksRef.current = onResetExpiredClicks;
+
   useEffect(() => {
     if (!(remainingToday <= 0 && clicker.nextReset > Date.now())) {
       setCountdownText('');
       return;
     }
 
+    let triggeredReset = false;
     const tick = () => {
       const diff = clicker.nextReset - Date.now();
       if (diff <= 0) {
         setCountdownText('');
-        onResetExpiredClicks();
+        if (!triggeredReset) {
+          triggeredReset = true;
+          onResetExpiredClicksRef.current();
+        }
         return;
       }
       const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
@@ -403,7 +411,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     tick();
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [remainingToday, clicker.nextReset, fr, onResetExpiredClicks]);
+  }, [remainingToday, clicker.nextReset, fr]);
 
   const spawnMultiColorPops = useCallback(
     (primaryLabel: string, secondaryLabel: string, count: number) => {
@@ -2026,7 +2034,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--bg)] border border-[var(--line)]">
                       {(
                         [
-                          { id: 'bank', label: fr ? 'Banque' : 'Bank Account', icon: Building2 },
+                          { id: 'bank', label: fr ? 'Compte Direct' : 'Direct Account', icon: ArrowUpRight },
                           { id: 'card', label: fr ? 'Carte' : 'Debit/Credit Card', icon: CreditCard },
                           { id: 'wallet', label: 'Wallet', icon: Wallet },
                         ] as const
@@ -2073,9 +2081,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       <div>
                         <label className="block text-[11px] text-[var(--muted)] mb-1">
                           {newMethodKind === 'card'
-                            ? fr ? 'Banque / Libellé' : 'Issuer / Card Nickname'
+                            ? fr ? 'Émetteur / Libellé' : 'Issuer / Card Nickname'
                             : newMethodKind === 'bank'
-                              ? fr ? 'Nom de la banque' : 'Bank Name / Institution'
+                              ? fr ? 'Établissement / Réseau' : 'Provider / Institution Name'
                               : fr ? 'Fournisseur Wallet' : 'Wallet Provider'}
                         </label>
                         <input
@@ -2084,9 +2092,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           onChange={(e) => setNewMethodInstitution(e.target.value)}
                           placeholder={
                             newMethodKind === 'card'
-                              ? 'UBS Visa Platinum'
+                              ? 'Visa Platinum'
                               : newMethodKind === 'bank'
-                                ? 'BNP Paribas / UBS'
+                                ? 'Wise / Revolut Direct'
                                 : 'PayPal / Wise'
                           }
                           className="w-full px-3 py-2 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs text-[var(--text)] outline-none focus:border-[var(--gold)]"
@@ -2100,7 +2108,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           {newMethodKind === 'card'
                             ? fr ? 'Numéro de carte' : 'Card Number (masked safely)'
                             : newMethodKind === 'bank'
-                              ? 'IBAN / Account Number'
+                              ? fr ? 'Identifiant / Numéro de compte' : 'Account Reference / ID'
                               : fr ? 'Email ou identifiant Wallet' : 'Wallet Email or Account ID'}
                         </label>
                         <input
@@ -2112,7 +2120,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                             newMethodKind === 'card'
                               ? '4532 •••• •••• 8891'
                               : newMethodKind === 'bank'
-                                ? 'CH93 0076 2011 6238 5295 7'
+                                ? 'ACCT-EU-4829-9104'
                                 : 'payout@domain.com'
                           }
                           className="w-full px-3 py-2 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs font-mono-num text-[var(--text)] outline-none focus:border-[var(--gold)]"
@@ -2176,8 +2184,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     </div>
                     <p className="text-xs text-[var(--muted)]">
                       {fr
-                        ? 'Ajoutez un compte bancaire IBAN, une carte ou un wallet pour retirer en un clic.'
-                        : 'Add a bank account, card, or digital wallet to save it permanently to your profile.'}
+                        ? 'Ajoutez un compte de versement, une carte ou un wallet pour retirer en un clic.'
+                        : 'Add a direct payout account, card, or digital wallet to save it permanently to your profile.'}
                     </p>
                   </div>
                 ) : (
@@ -2185,7 +2193,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     {payoutMethods.map((m) => {
                       const active = selectedMethodId === m.id;
                       const Icon =
-                        m.kind === 'card' ? CreditCard : m.kind === 'bank' ? Building2 : Wallet;
+                        m.kind === 'card' ? CreditCard : m.kind === 'bank' ? ArrowUpRight : Wallet;
                       return (
                         <div
                           key={m.id}
@@ -2312,8 +2320,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     onChange={(e) => setWithdrawMethod(e.target.value)}
                     className="w-full px-4 py-2.5 rounded-xl bg-[var(--bg-alt)] border border-[var(--line)] text-sm text-[var(--text)] outline-none focus:border-[var(--gold)]"
                   >
-                    <option value="SEPA Bank Transfer">SEPA Bank Transfer</option>
-                    <option value="International Wire (SWIFT)">International Wire (SWIFT)</option>
+                    <option value="Direct Account Payout">Direct Account Payout</option>
+                    <option value="International Express Payout">International Express Payout</option>
                     <option value="Instant Card Payout">Debit / Credit Card Payout</option>
                     <option value="Digital Wallet">Digital Wallet</option>
                     {payoutMethods.map((m) => (
@@ -2324,7 +2332,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                             ? `Card Payout (${m.brand || 'Card'})`
                             : m.kind === 'wallet'
                               ? `Digital Wallet (${m.institution})`
-                              : `Bank Transfer (${m.institution})`
+                              : `Direct Payout (${m.institution})`
                         }
                       >
                         {m.label} ({m.maskedRef})
@@ -2335,13 +2343,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
                 <div className="space-y-2">
                   <label className="block text-xs text-[var(--muted)]">
-                    {fr ? 'Destination (compte/carte sélectionné ou IBAN)' : 'Destination (selected account/card or IBAN)'}
+                    {fr ? 'Destination (compte/carte sélectionné ou référence)' : 'Destination (selected account/card or payout reference)'}
                   </label>
                   <input
                     type="text"
                     value={withdrawDest}
                     onChange={(e) => setWithdrawDest(e.target.value)}
-                    placeholder="IBAN / Card reference / Wallet email"
+                    placeholder="Account reference / Card reference / Wallet email"
                     className="w-full px-4 py-2.5 rounded-xl bg-[var(--bg-alt)] border border-[var(--line)] text-sm text-[var(--text)] outline-none focus:border-[var(--gold)]"
                   />
                 </div>

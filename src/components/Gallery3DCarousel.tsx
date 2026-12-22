@@ -22,10 +22,13 @@ export const Gallery3DCarousel: React.FC<Gallery3DCarouselProps> = ({ items, lan
 
   useEffect(() => {
     setFailedIds({});
+  }, [items]);
+
+  useEffect(() => {
     if (total > 0 && activeIndex >= total) {
       setActiveIndex(0);
     }
-  }, [items, total, activeIndex]);
+  }, [total, activeIndex]);
 
   useEffect(() => {
     if (paused || total <= 1 || lightboxItem || prefersReduced) return;

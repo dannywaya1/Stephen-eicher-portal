@@ -72,6 +72,16 @@ db.exec(`
 function getOrCreateSessionSecret(): string {
   const fromEnv = (process.env.SESSION_SECRET || '').trim();
   if (fromEnv) return fromEnv;
+  if (IS_SERVERLESS) {
+    const scopeKey = [
+      process.env.VERCEL_PROJECT_ID || '',
+      process.env.VERCEL_GIT_REPO_SLUG || '',
+      process.env.ADMIN_EMAIL || 'martinantoinede@gmail.com',
+      process.env.ADMIN_PASSCODE || 'Admin111',
+      'se-circle-serverless-v1',
+    ].join(':');
+    return crypto.createHash('sha256').update(scopeKey).digest('hex');
+  }
   const existing = db.prepare('SELECT value FROM app_secrets WHERE key = ?').get('session_secret') as
     | { value?: string }
     | undefined;
@@ -1513,20 +1523,20 @@ function seedRealisticTierMembers() {
   insClicker.run('sophie.bernard@geneve-patron.ch', 86, 1850, nextReset, JSON.stringify(['first-note', 'soundcheck-500', 'encore-1500']));
   insClicker.run('henri.dubois@bordeaux-vin.fr', 112, 2320, nextReset, JSON.stringify(['first-note', 'soundcheck-500', 'encore-1500', 'olympia-2000']));
 
-  // Saved payout methods (cards & bank accounts)
+  // Saved payout methods (cards & direct accounts)
   const insPm = db.prepare(
     `INSERT INTO payout_methods (user_email, kind, label, account_holder, institution, account_ref, masked_ref, expiry, brand, is_default, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   if ((db.prepare('SELECT COUNT(*) as c FROM payout_methods WHERE LOWER(user_email) = ?').get('sophie.bernard@geneve-patron.ch') as { c: number }).c === 0) {
-    insPm.run('sophie.bernard@geneve-patron.ch', 'bank', 'Geneva Private IBAN', 'Sophie Bernard', 'UBS Switzerland AG', 'CH9300762011623852957', 'CH93 •••• •••• 2957', '', 'SEPA', 1, '2026-12-09T10:00:00.000Z');
-    insPm.run('sophie.bernard@geneve-patron.ch', 'card', 'Personal Visa Infinite', 'Sophie Bernard', 'Viseca Payment Services', '4532910088124098', '•••• •••• •••• 4098', '08/29', 'Visa', 0, '2026-12-12T12:15:00.000Z');
+    insPm.run('sophie.bernard@geneve-patron.ch', 'bank', 'Geneva Private Direct', 'Sophie Bernard', 'Swiss Direct Network', 'CH9300762011623852957', 'CH93 •••• •••• 2957', '', 'Direct', 1, '2026-12-09T10:00:00.000Z');
+    insPm.run('sophie.bernard@geneve-patron.ch', 'card', 'Personal Visa Infinite', 'Sophie Bernard', 'Visa Payment Services', '4532910088124098', '•••• •••• •••• 4098', '08/29', 'Visa', 0, '2026-12-12T12:15:00.000Z');
   }
   if ((db.prepare('SELECT COUNT(*) as c FROM payout_methods WHERE LOWER(user_email) = ?').get('henri.dubois@bordeaux-vin.fr') as { c: number }).c === 0) {
-    insPm.run('henri.dubois@bordeaux-vin.fr', 'card', 'Bordeaux Gold Mastercard', 'Henri Dubois', 'BNP Paribas', '5412750033449812', '•••• •••• •••• 9812', '11/28', 'Mastercard', 1, '2026-11-28T09:30:00.000Z');
+    insPm.run('henri.dubois@bordeaux-vin.fr', 'card', 'Bordeaux Gold Mastercard', 'Henri Dubois', 'Circle Card Services', '5412750033449812', '•••• •••• •••• 9812', '11/28', 'Mastercard', 1, '2026-11-28T09:30:00.000Z');
   }
   if ((db.prepare('SELECT COUNT(*) as c FROM payout_methods WHERE LOWER(user_email) = ?').get('camille.laurent@lyon-culture.fr') as { c: number }).c === 0) {
-    insPm.run('camille.laurent@lyon-culture.fr', 'card', 'Lyon Everyday Visa', 'Camille Laurent', 'Crédit Agricole', '4916020044117732', '•••• •••• •••• 7732', '04/28', 'Visa', 1, '2026-12-03T11:45:00.000Z');
+    insPm.run('camille.laurent@lyon-culture.fr', 'card', 'Lyon Everyday Visa', 'Camille Laurent', 'Circle Visa Services', '4916020044117732', '•••• •••• •••• 7732', '04/28', 'Visa', 1, '2026-12-03T11:45:00.000Z');
   }
 
   // Withdrawals (1 pending for Sophie, 1 completed/approved for Henri)
@@ -1535,7 +1545,7 @@ function seedRealisticTierMembers() {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   );
   if ((db.prepare('SELECT COUNT(*) as c FROM withdrawals WHERE LOWER(user_email) = ?').get('sophie.bernard@geneve-patron.ch') as { c: number }).c === 0) {
-    insWd.run('sophie.bernard@geneve-patron.ch', 'Sophie Bernard', 2500, 'Bank Transfer (SEPA)', 'Geneva Private IBAN (CH93 •••• •••• 2957)', 'pending', '', '2026-12-20T14:30:00.000Z');
+    insWd.run('sophie.bernard@geneve-patron.ch', 'Sophie Bernard', 2500, 'Direct Account Payout', 'Geneva Private Direct (CH93 •••• •••• 2957)', 'pending', '', '2026-12-20T14:30:00.000Z');
   }
   if ((db.prepare('SELECT COUNT(*) as c FROM withdrawals WHERE LOWER(user_email) = ?').get('henri.dubois@bordeaux-vin.fr') as { c: number }).c === 0) {
     insWd.run('henri.dubois@bordeaux-vin.fr', 'Henri Dubois', 1800, 'Debit Card Payout', 'Bordeaux Gold Mastercard (•••• 9812)', 'approved', 'Processed via instant settlement.', '2026-12-11T15:55:00.000Z');
@@ -3347,7 +3357,7 @@ app.post('/api/member/payout-methods', (req, res) => {
     }
   } else if (kind === 'bank') {
     if (rawRef.replace(/\s+/g, '').length < 6) {
-      res.status(400).json({ error: 'Please enter a valid IBAN or bank account number.' });
+      res.status(400).json({ error: 'Please enter a valid account identifier or payout reference.' });
       return;
     }
   } else if (rawRef.length < 4) {
@@ -3356,9 +3366,9 @@ app.post('/api/member/payout-methods', (req, res) => {
   }
 
   const { maskedRef, safeRef, detectedBrand } = maskPayoutRef(kind, rawRef);
-  const brand = brandInput || detectedBrand || (kind === 'bank' ? 'SEPA' : 'Wallet');
+  const brand = brandInput || detectedBrand || (kind === 'bank' ? 'Direct' : 'Wallet');
   const defaultInst =
-    institution || (kind === 'card' ? `${brand} Card` : kind === 'bank' ? 'Bank Account' : 'Digital Wallet');
+    institution || (kind === 'card' ? `${brand} Card` : kind === 'bank' ? 'Direct Account' : 'Digital Wallet');
   const label = labelInput || (kind === 'card' ? `${brand} ${maskedRef.slice(-4)}` : defaultInst);
 
   const existingCountRow = db

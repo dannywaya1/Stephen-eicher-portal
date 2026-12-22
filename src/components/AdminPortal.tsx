@@ -118,7 +118,7 @@ interface AdminPortalProps {
   onUpdateUser: (
     userId: number,
     updates: Partial<SiteUser> & { newPassword?: string }
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   onAdjustUserBalance: (userId: number, delta: number) => Promise<void>;
   onDeleteUser: (userId: number) => Promise<void>;
   onUpdateBookingStatus: (
@@ -163,6 +163,7 @@ interface AdminPortalProps {
   onTogglePush?: () => void;
   overviewLoading?: boolean;
   cloudAdminConnected?: boolean;
+  cloudAdminPaused?: boolean;
   cloudStatus?: {
     state: string;
     projectId: string;
@@ -250,6 +251,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   onTogglePush,
   overviewLoading = false,
   cloudAdminConnected = false,
+  cloudAdminPaused = false,
   cloudStatus,
   onConnectCloudAdmin,
   onSyncCloudShowcase,
@@ -397,38 +399,71 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     [notifications]
   );
 
-  useEffect(() => {
-    if (adminToken && tab === 'messages' && unreadMessagesCount > 0) {
-      void onMarkMessagesReadByAdmin();
-    }
-  }, [adminToken, tab, unreadMessagesCount, onMarkMessagesReadByAdmin]);
+  const autoMarkedMsgsTabRef = React.useRef<boolean>(false);
+  const autoMarkedAlertsTabRef = React.useRef<boolean>(false);
+  const autoLoadedDbTabRef = React.useRef<boolean>(false);
+  const onMarkMessagesReadByAdminRef = React.useRef(onMarkMessagesReadByAdmin);
+  onMarkMessagesReadByAdminRef.current = onMarkMessagesReadByAdmin;
+  const onMarkNotificationsReadRef = React.useRef(onMarkNotificationsRead);
+  onMarkNotificationsReadRef.current = onMarkNotificationsRead;
+  const onRefreshDbStatsRef = React.useRef(onRefreshDbStats);
+  onRefreshDbStatsRef.current = onRefreshDbStats;
 
   useEffect(() => {
-    if (adminToken && tab === 'alerts' && unreadAlertsCount > 0 && onMarkNotificationsRead) {
-      void onMarkNotificationsRead();
+    if (tab !== 'messages') {
+      autoMarkedMsgsTabRef.current = false;
+      return;
     }
-  }, [adminToken, tab, unreadAlertsCount, onMarkNotificationsRead]);
+    if (adminToken && unreadMessagesCount > 0 && !autoMarkedMsgsTabRef.current) {
+      autoMarkedMsgsTabRef.current = true;
+      void onMarkMessagesReadByAdminRef.current().catch(() => {});
+    }
+  }, [adminToken, tab, unreadMessagesCount]);
+
+  useEffect(() => {
+    if (tab !== 'alerts') {
+      autoMarkedAlertsTabRef.current = false;
+      return;
+    }
+    if (adminToken && unreadAlertsCount > 0 && onMarkNotificationsReadRef.current && !autoMarkedAlertsTabRef.current) {
+      autoMarkedAlertsTabRef.current = true;
+      void onMarkNotificationsReadRef.current().catch(() => {});
+    }
+  }, [adminToken, tab, unreadAlertsCount]);
 
   const loadWebhookLogs = async () => {
     if (!adminToken) return;
+    if (adminToken === 'firebase-admin') {
+      setWebhookLogs([]);
+      return;
+    }
     setWebhookLogsLoading(true);
     try {
       const res = await adminFetchWebhookLogs(adminToken);
       setWebhookLogs(res.logs || []);
+    } catch {
+      setWebhookLogs([]);
     } finally {
       setWebhookLogsLoading(false);
     }
   };
+  const loadWebhookLogsRef = React.useRef(loadWebhookLogs);
+  loadWebhookLogsRef.current = loadWebhookLogs;
 
   useEffect(() => {
-    if (adminToken && tab === 'database' && onRefreshDbStats) {
-      void onRefreshDbStats();
+    if (tab !== 'database') {
+      autoLoadedDbTabRef.current = false;
+      return;
     }
-  }, [adminToken, tab, onRefreshDbStats]);
+    if (adminToken && onRefreshDbStatsRef.current && !autoLoadedDbTabRef.current) {
+      autoLoadedDbTabRef.current = true;
+      void onRefreshDbStatsRef.current();
+    }
+  }, [adminToken, tab]);
 
   useEffect(() => {
     if (adminToken && tab === 'webhooks') {
-      void loadWebhookLogs();
+      void loadWebhookLogsRef.current();
     }
   }, [adminToken, tab]);
 
@@ -496,7 +531,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     if (!editingUser || savingEditUser) return;
     setSavingEditUser(true);
     try {
-      await onUpdateUser(editingUser.id, {
+      const ok = await onUpdateUser(editingUser.id, {
         name: editName.trim(),
         email: editEmail.trim(),
         city: editCity.trim(),
@@ -517,7 +552,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         approved: editApproved,
         ...(editNewPassword.trim().length >= 6 ? { newPassword: editNewPassword.trim() } : {}),
       });
-      setEditingUser(null);
+      if (ok !== false) {
+        setEditingUser(null);
+      }
     } finally {
       setSavingEditUser(false);
     }
@@ -612,10 +649,49 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
           )}
 
+          {onConnectCloudAdmin && (
+            <div className="mb-5 pb-5 border-b border-[var(--line)] space-y-2.5">
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={async () => {
+                  setAuthError('');
+                  setAuthBusy(true);
+                  try {
+                    await onConnectCloudAdmin();
+                  } catch (err: unknown) {
+                    setAuthError(
+                      err instanceof Error
+                        ? err.message
+                        : fr
+                          ? 'Connexion Google Admin impossible.'
+                          : 'Could not complete Google Admin sign-in.'
+                    );
+                  } finally {
+                    setAuthBusy(false);
+                  }
+                }}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--gold)] text-[#0a0a0c] text-xs font-semibold inline-flex items-center justify-center gap-2.5 border-0 cursor-pointer hover:opacity-95 disabled:opacity-50"
+              >
+                <span className="w-4 h-4 rounded-full bg-white text-[#111] font-bold text-[10px] inline-flex items-center justify-center">
+                  G
+                </span>
+                <span>
+                  {fr ? 'Connexion Cloud Admin (Google)' : 'Sign In with Google (Cloud Admin)'}
+                </span>
+              </button>
+              <p className="text-[11px] text-center text-[var(--muted)] leading-relaxed">
+                {fr
+                  ? 'Recommandé pour créer, approuver et synchroniser les membres sur tous les appareils.'
+                  : 'Recommended to create, approve, and sync Cloud Firestore members across all devices.'}
+              </p>
+            </div>
+          )}
+
           <form onSubmit={handleLoginSubmit} className="space-y-4">
             <div>
               <label className="block text-[11px] uppercase tracking-[0.06em] text-[var(--muted)] mb-1">
-                {fr ? 'Identifiant ou E-mail Admin' : 'Admin Username or Email'}
+                {fr ? 'Identifiant ou E-mail (Accès local)' : 'Local Admin Username or Email'}
               </label>
               <input
                 type="text"
@@ -629,7 +705,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <p className="mt-1 text-[11px] text-[var(--muted)]">
                 {fr
                   ? 'Utilisez votre e-mail ou identifiant du Bureau Management.'
-                  : 'Use your Management Desk email or username.'}
+                  : 'Use your Management Desk passcode for local server mode.'}
               </p>
             </div>
 
@@ -661,56 +737,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             <button
               type="submit"
               disabled={authBusy}
-              className="w-full min-h-[44px] py-3 rounded-xl bg-[#6b4c8a] hover:opacity-90 text-white font-semibold text-sm border-0 cursor-pointer disabled:opacity-50"
+              className="w-full min-h-[44px] py-3 rounded-xl bg-[var(--bg-alt)] border border-[var(--line)] hover:border-[var(--gold)]/60 text-[var(--text)] font-semibold text-sm cursor-pointer disabled:opacity-50"
             >
               {authBusy
                 ? fr
                   ? 'Connexion…'
                   : 'Signing in…'
                 : fr
-                  ? 'Déverrouiller l’accès'
-                  : 'Sign In to Management Desk'}
+                  ? 'Déverrouiller par mot de passe'
+                  : 'Sign In with Passcode'}
             </button>
           </form>
-
-          {onConnectCloudAdmin && (
-            <div className="mt-4 pt-4 border-t border-[var(--line)] space-y-2.5">
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={async () => {
-                  setAuthError('');
-                  setAuthBusy(true);
-                  try {
-                    await onConnectCloudAdmin();
-                  } catch (err: unknown) {
-                    setAuthError(
-                      err instanceof Error
-                        ? err.message
-                        : fr
-                          ? 'Connexion Google Admin impossible.'
-                          : 'Could not complete Google Admin sign-in.'
-                    );
-                  } finally {
-                    setAuthBusy(false);
-                  }
-                }}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--bg-alt)] border border-[var(--line)] hover:border-[var(--gold)]/60 text-[var(--text)] text-xs font-semibold inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
-              >
-                <span className="w-4 h-4 rounded-full bg-white text-[#111] font-bold text-[10px] inline-flex items-center justify-center">
-                  G
-                </span>
-                <span>
-                  {fr ? 'Connexion Cloud Admin (Google)' : 'Sign In with Google (Cloud Admin)'}
-                </span>
-              </button>
-              <p className="text-[11px] text-center text-[var(--muted)] leading-relaxed">
-                {fr
-                  ? 'Recommandé pour synchroniser directement les membres Cloud Firestore sur tous les appareils.'
-                  : 'Recommended for direct Cloud Firestore member management across all devices.'}
-              </p>
-            </div>
-          )}
         </div>
       </div>
     );
@@ -834,6 +871,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const uploadSingleForGalleryEdit = async (file: File) => {
     if (!adminToken || !editingGallery || !file.type.startsWith('image/')) return;
+    if (adminToken === 'firebase-admin') {
+      setUploadFeedback(
+        fr
+          ? 'En mode Cloud Admin, collez une URL d’image directe.'
+          : 'In Cloud Admin mode, paste a direct image URL or sign in with the Management passcode to upload files.'
+      );
+      return;
+    }
     setGalleryEditUploading(true);
     try {
       const dataUrl = await readImageAsDataUrl(file);
@@ -863,6 +908,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const quickReplaceGalleryCard = async (card: GalleryItem, file: File) => {
     if (!adminToken || !onUpdateGalleryItem || !file.type.startsWith('image/')) return;
+    if (adminToken === 'firebase-admin') {
+      setUploadFeedback(
+        fr
+          ? 'En mode Cloud Admin, ouvrez la carte pour coller une URL d’image directe.'
+          : 'In Cloud Admin mode, edit the card to paste a direct image URL or sign in with the Management passcode.'
+      );
+      return;
+    }
     setUploadingBusy(true);
     try {
       const dataUrl = await readImageAsDataUrl(file);
@@ -1356,6 +1409,84 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         </div>
 
         <main className="w-full max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 pb-24 lg:pb-12 space-y-6 lg:space-y-8">
+          {(cloudAdminPaused || adminToken === 'firebase-admin' && !cloudAdminConnected) ? (
+            <div className="bg-[var(--bg-card)] border border-[var(--gold)]/60 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-[var(--text)] flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[var(--gold)]" />
+                  <span>
+                    {fr
+                      ? 'Session Cloud Admin en pause'
+                      : 'Cloud Firestore Admin Session Reconnect Needed'}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--muted)] leading-relaxed">
+                  {fr
+                    ? 'Une session membre a remplacé votre session Google Admin dans ce navigateur. Reconnectez votre compte Google Admin en un clic (vos données sont intactes).'
+                    : 'Another member account was used on this browser. Reconnect with your verified Google Admin account in one click—all members and account data remain safely saved.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onConnectCloudAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => void onConnectCloudAdmin()}
+                    className="px-4 py-2 rounded-xl bg-[var(--gold)] text-[#0a0a0c] text-xs font-semibold border-0 cursor-pointer hover:opacity-95"
+                  >
+                    {fr ? 'Reconnecter Cloud Admin' : 'Reconnect Google Cloud Admin'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onAdminLogout}
+                  className="px-3.5 py-2 rounded-xl border border-[var(--line)] bg-transparent text-xs text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                >
+                  {fr ? 'Utiliser mot de passe' : 'Switch to Passcode'}
+                </button>
+              </div>
+            </div>
+          ) : !cloudAdminConnected ? (
+            <div className="bg-[var(--bg-card)] border border-[var(--line)] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[var(--muted)]">
+                <strong className="text-[var(--text)]">
+                  {fr ? 'Mode Serveur Local :' : 'Local Server Mode:'}
+                </strong>{' '}
+                {fr
+                  ? 'Connectez Google Cloud Admin pour gérer les membres inscrits sur Cloud Firestore.'
+                  : 'Connect Google Cloud Admin to view and edit cross-device Cloud Firestore members & withdrawals.'}
+              </div>
+              {onConnectCloudAdmin && (
+                <button
+                  type="button"
+                  onClick={() => void onConnectCloudAdmin()}
+                  className="px-3.5 py-1.5 rounded-xl bg-[var(--gold)]/15 border border-[var(--gold)]/45 text-[var(--gold)] text-xs font-semibold cursor-pointer hover:bg-[var(--gold)]/25 whitespace-nowrap"
+                >
+                  {fr ? 'Connecter Cloud Admin' : 'Connect Google Cloud Admin'}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="bg-[var(--bg-card)] border border-[var(--accent-green)]/35 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[var(--accent-green)] font-medium flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  {fr
+                    ? 'Cloud Firestore Connecté · Membres, retraits et contenu synchronisés sur tous les appareils'
+                    : 'Cloud Firestore Connected · Members, withdrawals, and platform content synced across all devices'}
+                </span>
+              </div>
+              {onSyncCloudShowcase && (
+                <button
+                  type="button"
+                  onClick={() => void onSyncCloudShowcase()}
+                  className="px-3 py-1 rounded-lg border border-[var(--line)] bg-[var(--bg-alt)] text-[11px] text-[var(--text)] hover:border-[var(--gold)] cursor-pointer"
+                >
+                  {fr ? 'Publier vers le Cloud' : 'Sync Showcase to Cloud'}
+                </button>
+              )}
+            </div>
+          )}
+
           {overviewLoading && users.length === 0 && bookings.length === 0 ? (
             <AdminDataSkeleton />
           ) : (
@@ -1469,7 +1600,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               loadingLogs={webhookLogsLoading}
               onSaveConfig={onUpdateConfig}
               onRefreshLogs={loadWebhookLogs}
-              onTestWebhook={(payload) => adminTestWebhook(adminToken, payload)}
+              onTestWebhook={async (payload) => {
+                if (adminToken === 'firebase-admin') {
+                  return {
+                    ok: false,
+                    statusCode: 0,
+                    latencyMs: 0,
+                    errorMessage: fr
+                      ? 'Connectez-vous avec le mot de passe Management pour tester les webhooks serveur.'
+                      : 'Sign in with the Management passcode to run server-side webhook tests.',
+                  };
+                }
+                return adminTestWebhook(adminToken, payload);
+              }}
             />
           )}
 
@@ -2264,7 +2407,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           onChange={(e) =>
                             setWithdrawNotes((prev) => ({ ...prev, [w.id]: e.target.value }))
                           }
-                          placeholder="Optional bank transfer reference or note…"
+                          placeholder="Optional payout reference or note…"
                           className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--line)] text-xs"
                         />
                         <button
@@ -3887,7 +4030,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           )}
                         </div>
                         <p className="text-[11px] text-[var(--muted)] mt-0.5">
-                          Member passwords are protected with encrypted security. Leave blank to keep current password, or assign/generate a new password (min 6 chars).
+                          {cloudAdminConnected
+                            ? 'Enter any 6+ char value to trigger an official Firebase password reset email to this member, or leave blank to keep current password.'
+                            : 'Member passwords are protected with encrypted security. Leave blank to keep current password, or assign/generate a new password (min 6 chars).'}
                         </p>
                       </div>
                       <button

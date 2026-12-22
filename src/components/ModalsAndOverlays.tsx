@@ -810,7 +810,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   onClose,
   onSubmitBooking,
 }) => {
-  const activeTourDates = tourDates && tourDates.length > 0 ? tourDates : TOUR_DATES;
+  const activeTourDates = React.useMemo(
+    () => (tourDates && tourDates.length > 0 ? tourDates : TOUR_DATES),
+    [tourDates]
+  );
   const prefersReduced = useReducedMotion();
   const [date, setDate] = useState(initialDate);
   const [venue, setVenue] = useState(initialVenue);
@@ -819,12 +822,14 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const [unitPriceEur, setUnitPriceEur] = useState<number>(activeTourDates[0].priceEur || 115);
   const [paymentRef, setPaymentRef] = useState('');
   const [error, setError] = useState('');
+  const activeTourDatesRef = React.useRef(activeTourDates);
+  activeTourDatesRef.current = activeTourDates;
 
   useEffect(() => {
     if (open) {
+      const list = activeTourDatesRef.current;
       const matched =
-        activeTourDates.find((t) => t.venue === initialVenue || t.date === initialDate) ||
-        activeTourDates[0];
+        list.find((t) => t.venue === initialVenue || t.date === initialDate) || list[0];
       setDate(initialDate || matched.date);
       setVenue(initialVenue || matched.venue);
       setTier(initialTier || matched.tier);
@@ -833,7 +838,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       setPaymentRef('');
       setError('');
     }
-  }, [open, initialDate, initialVenue, initialTier, activeTourDates]);
+  }, [open, initialDate, initialVenue, initialTier]);
 
   useAccessibleModal(open, onClose);
 
@@ -1015,7 +1020,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 type="text"
                 value={paymentRef}
                 onChange={(e) => setPaymentRef(e.target.value)}
-                placeholder={fr ? 'Ex: VIREMENT-SE-2027' : 'e.g. SE-WIRE-2027 (leave blank to pay on confirmation)'}
+                placeholder={fr ? 'Ex: PAIEMENT-SE-2027' : 'e.g. SE-PAY-2027 (leave blank to pay on confirmation)'}
                 className="w-full min-h-[44px] pl-10 pr-3.5 py-2 bg-[var(--bg-alt)] border border-[var(--line)] rounded-xl text-[var(--text)] text-sm focus:outline-none focus:border-[var(--gold)]"
               />
             </div>

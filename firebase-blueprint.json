@@ -109,7 +109,7 @@
     },
     "PayoutMethod": {
       "title": "Saved Payout Method",
-      "description": "Masked bank, card, or wallet payout destination owned by a member.",
+      "description": "Masked direct account, card, or wallet payout destination owned by a member.",
       "type": "object",
       "properties": {
         "numericId": { "type": "number" },

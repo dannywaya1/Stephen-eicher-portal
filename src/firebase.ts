@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   browserLocalPersistence,
   getAuth,
+  inMemoryPersistence,
   setPersistence,
 } from 'firebase/auth';
 import {
@@ -11,6 +12,9 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -25,8 +29,25 @@ export const app: FirebaseApp = getApps().length
   ? getApps()[0]
   : initializeApp(firebaseConfig);
 
+function initPersistentFirestore(firebaseApp: FirebaseApp): Firestore {
+  const databaseId = firebaseConfig.firestoreDatabaseId;
+  try {
+    return initializeFirestore(
+      firebaseApp,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      databaseId
+    );
+  } catch {
+    return getFirestore(firebaseApp, databaseId);
+  }
+}
+
 // CRITICAL: Always pass the explicit named database ID from firebase-applet-config.json
-export const db: Firestore = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db: Firestore = initPersistentFirestore(app);
 export const auth: Auth = getAuth(app);
 
 // Persist sessions cleanly across reloads and tabs
@@ -43,7 +64,9 @@ export function getSecondaryAuth(): Auth {
     const existing = getApps().find((a) => a.name === 'admin-creator');
     secondaryApp = existing || initializeApp(firebaseConfig, 'admin-creator');
   }
-  return getAuth(secondaryApp);
+  const secAuth = getAuth(secondaryApp);
+  void setPersistence(secAuth, inMemoryPersistence).catch(() => {});
+  return secAuth;
 }
 
 export enum OperationType {

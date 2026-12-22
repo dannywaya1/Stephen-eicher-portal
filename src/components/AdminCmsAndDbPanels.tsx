@@ -466,6 +466,8 @@ export const AdminDatabasePanel: React.FC<AdminDatabasePanelProps> = ({
                   setConnecting(true);
                   try {
                     await onConnectCloudAdmin();
+                  } catch {
+                    // Errors are surfaced via toast notification
                   } finally {
                     setConnecting(false);
                   }
@@ -492,6 +494,8 @@ export const AdminDatabasePanel: React.FC<AdminDatabasePanelProps> = ({
                   setSyncingCloud(true);
                   try {
                     await onSyncCloudShowcase();
+                  } catch {
+                    // Errors are surfaced via toast notification
                   } finally {
                     setSyncingCloud(false);
                   }

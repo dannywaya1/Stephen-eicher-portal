@@ -165,7 +165,9 @@ export default function App() {
   const [adminOverviewLoading, setAdminOverviewLoading] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [fbUid, setFbUid] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [cloudAdminConnected, setCloudAdminConnected] = useState(false);
+  const [cloudAdminPaused, setCloudAdminPaused] = useState(false);
   const [cloudStatus, setCloudStatus] = useState(() => getCloudConnectionStatus());
 
   const [viewMode, setViewMode] = useState<'site' | 'volunteer' | 'dashboard' | 'admin'>(() => {
@@ -287,6 +289,10 @@ export default function App() {
         setMessages(state.messages);
         setSyncError(null);
       } catch {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setSyncError(null);
+          return;
+        }
         setSyncError(
           lang === 'fr'
             ? 'Impossible d’actualiser votre profil pour le moment.'
@@ -302,8 +308,12 @@ export default function App() {
     try {
       if (isFirebaseAdminUser() || tokenToUse === 'firebase-admin') {
         if (!isFirebaseAdminUser()) {
-          throw Object.assign(new Error('Cloud Admin session expired.'), { status: 401 });
+          setCloudAdminConnected(false);
+          setCloudAdminPaused(true);
+          setSyncError(null);
+          return;
         }
+        setCloudAdminPaused(false);
         const ov = await fsSync.fsAdminFetchOverview();
         setAdminUsers(ov.users);
         setAdminBookings(ov.bookings);
@@ -324,6 +334,7 @@ export default function App() {
         void fsSync.fsAdminFetchDatabaseStats().then(setDbStats).catch(() => {});
         return;
       }
+      setCloudAdminPaused(false);
       const ov = await api.fetchAdminOverview(tokenToUse);
       setAdminUsers(ov.users);
       setAdminBookings(ov.bookings);
@@ -343,11 +354,15 @@ export default function App() {
       setSyncError(null);
       void api.adminFetchDatabaseStats(tokenToUse).then(setDbStats).catch(() => {});
     } catch (err: unknown) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setSyncError(null);
+        return;
+      }
       const status =
         typeof err === 'object' && err !== null && 'status' in err
           ? (err as { status?: number }).status
           : undefined;
-      if (status === 401) {
+      if (status === 401 && tokenToUse !== 'firebase-admin') {
         try {
           localStorage.removeItem('se_admin_token_v1');
         } catch {
@@ -418,6 +433,7 @@ export default function App() {
   useEffect(() => {
     void testConnection().then(() => setCloudStatus(getCloudConnectionStatus()));
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      setAuthReady(true);
       if (!fbUser) {
         setFbUid(null);
         setCloudAdminConnected(false);
@@ -426,6 +442,10 @@ export default function App() {
       setFbUid(fbUser.uid);
       const isAdm = isFirebaseAdminUser();
       setCloudAdminConnected(isAdm);
+      if (isAdm) {
+        setCloudAdminPaused(false);
+        void fsSync.fsEnsureAdminSetup(fbUser);
+      }
       if (fsSync.isRegistrationInFlight(fbUser.uid)) {
         return;
       }
@@ -450,14 +470,46 @@ export default function App() {
     return unsub;
   }, []);
 
+  // Reconnect & sync queued offline writes automatically when internet returns
   useEffect(() => {
-    if (!adminToken) return;
+    const handleOnline = () => {
+      void testConnection().then(() => setCloudStatus(getCloudConnectionStatus()));
+      void refreshBootstrap();
+      if (memberToken) {
+        void refreshMemberState(memberToken);
+      }
+      if (adminToken && viewMode === 'admin') {
+        void refreshAdminOverview(adminToken);
+      }
+      notify({
+        title: lang === 'fr' ? 'Connexion rétablie' : 'Back Online',
+        description:
+          lang === 'fr'
+            ? 'Données synchronisées avec le Cloud.'
+            : 'Offline changes synced with Cloud Firestore.',
+        variant: 'success',
+      });
+    };
+    const handleOffline = () => {
+      setCloudStatus(getCloudConnectionStatus());
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [adminToken, lang, memberToken, notify, refreshAdminOverview, refreshBootstrap, refreshMemberState, viewMode]);
+
+  useEffect(() => {
+    if (!adminToken || viewMode !== 'admin') return;
+    if (adminToken === 'firebase-admin' && !authReady) return;
     void refreshAdminOverview(adminToken);
     const interval = window.setInterval(() => {
       void refreshAdminOverview(adminToken);
     }, 15000);
     return () => window.clearInterval(interval);
-  }, [adminToken, refreshAdminOverview]);
+  }, [adminToken, authReady, viewMode, refreshAdminOverview]);
 
   const refreshLeaderboard = useCallback(async () => {
     try {
@@ -556,8 +608,11 @@ export default function App() {
       const isAdm = isFirebaseAdminUser();
       setFbUid(fbUser.uid);
       setCloudAdminConnected(isAdm);
+      if (isAdm) setCloudAdminPaused(false);
 
-      if (!user.approved && config.requireAdminApproval && !isAdm) {
+      if (!user.approved && !isAdm) {
+        void fsSync.fsSignOut().catch(() => {});
+        setFbUid(null);
         return {
           ok: false,
           pending: true,
@@ -634,8 +689,8 @@ export default function App() {
         city,
         lang,
         currency,
+        requireAdminApproval: config.requireAdminApproval,
       });
-      setFbUid(fbUser.uid);
 
       // Mirror registration quietly to REST backend if available
       void api
@@ -646,8 +701,15 @@ export default function App() {
       setBufferUserName(user.name);
       playSuccessChime(muted);
 
+      if (user.approved) {
+        setFbUid(fbUser.uid);
+      } else {
+        void fsSync.fsSignOut().catch(() => {});
+        setFbUid(null);
+      }
+
       animateOverlay('signup', 1350, () => {
-        if (!config.requireAdminApproval || user.approved) {
+        if (user.approved) {
           const token = `firebase:${fbUser.uid}`;
           setMemberToken(token);
           setCurrentUser(user);
@@ -681,8 +743,11 @@ export default function App() {
       const { user, fbUser, isAdmin } = await fsSync.fsSignInWithGoogle(lang, currency);
       setFbUid(fbUser.uid);
       setCloudAdminConnected(isAdmin);
+      if (isAdmin) setCloudAdminPaused(false);
 
-      if (!user.approved && config.requireAdminApproval && !isAdmin) {
+      if (!user.approved && !isAdmin) {
+        void fsSync.fsSignOut().catch(() => {});
+        setFbUid(null);
         return {
           ok: false,
           pending: true,
@@ -750,25 +815,33 @@ export default function App() {
     preferredCurrency: DisplayCurrency;
   }) => {
     if (!currentUser) return;
-    if (fbUid && memberToken?.startsWith('firebase:')) {
-      const updated = await fsSync.fsUpdateMemberProfile(fbUid, updates);
-      setCurrentUser(updated);
-      setLang(updated.preferredLang);
-      setCurrency(updated.preferredCurrency);
+    try {
+      if (fbUid && memberToken?.startsWith('firebase:')) {
+        const updated = await fsSync.fsUpdateMemberProfile(fbUid, updates);
+        setCurrentUser(updated);
+        setLang(updated.preferredLang);
+        setCurrency(updated.preferredCurrency);
+        notify({
+          title: lang === 'fr' ? 'Paramètres enregistrés' : 'Account settings saved',
+          description: lang === 'fr' ? 'Synchronisé sur tous vos appareils.' : 'Synced across all devices.',
+          variant: 'success',
+        });
+        return;
+      }
+      setCurrentUser((prev) => (prev ? { ...prev, ...updates } : prev));
+      setLang(updates.preferredLang);
+      setCurrency(updates.preferredCurrency);
       notify({
-        title: lang === 'fr' ? 'Paramètres enregistrés' : 'Account settings saved',
-        description: lang === 'fr' ? 'Synchronisé sur tous vos appareils.' : 'Synced across all devices.',
+        title: lang === 'fr' ? 'Préférences enregistrées' : 'Preferences saved locally',
         variant: 'success',
       });
-      return;
+    } catch (err: unknown) {
+      notify({
+        title: lang === 'fr' ? 'Enregistrement impossible' : 'Could not update profile',
+        description: fsSync.formatAuthError(err),
+        variant: 'error',
+      });
     }
-    setCurrentUser((prev) => (prev ? { ...prev, ...updates } : prev));
-    setLang(updates.preferredLang);
-    setCurrency(updates.preferredCurrency);
-    notify({
-      title: lang === 'fr' ? 'Préférences enregistrées' : 'Preferences saved locally',
-      variant: 'success',
-    });
   };
 
   const handleLogout = () => {
@@ -833,11 +906,17 @@ export default function App() {
     kind: 'crate' | 'surge',
     crateEur = 100
   ) => {
-    if (!memberToken) return;
+    if (!memberToken || !currentUser) return;
     try {
-      const res = await api.postPurchaseBooster(memberToken, costPoints, kind, crateEur);
+      const res =
+        fbUid && memberToken.startsWith('firebase:')
+          ? await fsSync.fsPostPurchaseBooster(fbUid, currentUser, clicker, costPoints, kind, crateEur, config)
+          : await api.postPurchaseBooster(memberToken, costPoints, kind, crateEur);
       setCurrentUser(res.user);
       setClicker(res.clicker);
+      if (fbUid && memberToken.startsWith('firebase:') && res.crateGain > 0) {
+        await refreshMemberState(memberToken);
+      }
       notify({
         title:
           kind === 'surge'
@@ -849,15 +928,22 @@ export default function App() {
               : `+${res.crateGain}€ Crate Claimed!`,
         variant: 'success',
       });
-    } catch {
-      // ignore
+    } catch (err: unknown) {
+      notify({
+        title: lang === 'fr' ? 'Action impossible' : 'Booster unavailable',
+        description: fsSync.formatAuthError(err),
+        variant: 'warning',
+      });
     }
   };
 
   const handleEarnArcadePoints = async (pointsEarned: number) => {
-    if (!memberToken) return;
+    if (!memberToken || !currentUser) return;
     try {
-      const res = await api.postArcadePoints(memberToken, pointsEarned, 1);
+      const res =
+        fbUid && memberToken.startsWith('firebase:')
+          ? await fsSync.fsPostArcadePoints(fbUid, currentUser, clicker, pointsEarned)
+          : await api.postArcadePoints(memberToken, pointsEarned, 1);
       setCurrentUser(res.user);
       setClicker(res.clicker);
     } catch {
@@ -905,20 +991,24 @@ export default function App() {
 
   const handleConvertPoints = async (points: number) => {
     if (!memberToken || !currentUser) return;
-    const res =
-      fbUid && memberToken.startsWith('firebase:')
-        ? await fsSync.fsPostConvertPoints(fbUid, currentUser, points, config)
-        : await api.postConvertPoints(memberToken, points);
-    setCurrentUser(res.user);
-    await refreshMemberState(memberToken);
-    if (res.justUnlockedElite) {
-      playMilestoneFanfare(muted);
-      setEliteModalOpen(true);
+    try {
+      const res =
+        fbUid && memberToken.startsWith('firebase:')
+          ? await fsSync.fsPostConvertPoints(fbUid, currentUser, points, config)
+          : await api.postConvertPoints(memberToken, points);
+      setCurrentUser(res.user);
+      await refreshMemberState(memberToken);
+      if (res.justUnlockedElite) {
+        playMilestoneFanfare(muted);
+        setEliteModalOpen(true);
+      }
+      notify({
+        title: `Converted ${res.convertedPoints} PTS → +€${res.eurGain}`,
+        variant: 'success',
+      });
+    } catch (err: unknown) {
+      throw new Error(fsSync.formatAuthError(err));
     }
-    notify({
-      title: `Converted ${res.convertedPoints} PTS → +€${res.eurGain}`,
-      variant: 'success',
-    });
   };
 
   const handleSubmitWithdrawal = async (
@@ -927,18 +1017,22 @@ export default function App() {
     destination: string
   ) => {
     if (!memberToken || !currentUser) return;
-    const res =
-      fbUid && memberToken.startsWith('firebase:')
-        ? await fsSync.fsSubmitWithdrawal(fbUid, currentUser, { amountEur, method, destination })
-        : await api.submitWithdrawalRequest(memberToken, { amountEur, method, destination });
-    setCurrentUser(res.user);
-    await refreshMemberState(memberToken);
-    if (adminToken) await refreshAdminOverview(adminToken);
-    notify({
-      title: `Withdrawal Request Submitted (€${amountEur.toLocaleString('en-US')})`,
-      description: 'Management Desk has been alerted.',
-      variant: 'success',
-    });
+    try {
+      const res =
+        fbUid && memberToken.startsWith('firebase:')
+          ? await fsSync.fsSubmitWithdrawal(fbUid, currentUser, { amountEur, method, destination })
+          : await api.submitWithdrawalRequest(memberToken, { amountEur, method, destination });
+      setCurrentUser(res.user);
+      await refreshMemberState(memberToken);
+      if (adminToken && viewMode === 'admin') await refreshAdminOverview(adminToken);
+      notify({
+        title: `Withdrawal Request Submitted (€${amountEur.toLocaleString('en-US')})`,
+        description: 'Management Desk has been alerted.',
+        variant: 'success',
+      });
+    } catch (err: unknown) {
+      throw new Error(fsSync.formatAuthError(err));
+    }
   };
 
   const handleSavePayoutMethod = async (payload: {
@@ -952,53 +1046,73 @@ export default function App() {
     isDefault?: boolean;
   }) => {
     if (!memberToken || !currentUser) return;
-    if (fbUid && memberToken.startsWith('firebase:')) {
-      const methods = await fsSync.fsSavePayoutMethod(fbUid, currentUser.email, payload);
-      setMemberPayoutMethods(methods);
+    try {
+      if (fbUid && memberToken.startsWith('firebase:')) {
+        const methods = await fsSync.fsSavePayoutMethod(fbUid, currentUser.email, payload);
+        setMemberPayoutMethods(methods);
+        notify({
+          title: lang === 'fr' ? 'Compte / Carte enregistré(e)' : 'Payout Destination Saved',
+          description: payload.label,
+          variant: 'success',
+        });
+        return;
+      }
+      const res = await api.savePayoutMethod(memberToken, payload);
+      setMemberPayoutMethods(res.payoutMethods);
       notify({
         title: lang === 'fr' ? 'Compte / Carte enregistré(e)' : 'Payout Destination Saved',
-        description: payload.label,
+        description: `${res.payoutMethod.label} · ${res.payoutMethod.maskedRef}`,
         variant: 'success',
       });
-      return;
+    } catch (err: unknown) {
+      throw new Error(fsSync.formatAuthError(err));
     }
-    const res = await api.savePayoutMethod(memberToken, payload);
-    setMemberPayoutMethods(res.payoutMethods);
-    notify({
-      title: lang === 'fr' ? 'Compte / Carte enregistré(e)' : 'Payout Destination Saved',
-      description: `${res.payoutMethod.label} · ${res.payoutMethod.maskedRef}`,
-      variant: 'success',
-    });
   };
 
   const handleSetDefaultPayoutMethod = async (id: number) => {
     if (!memberToken) return;
-    if (fbUid && memberToken.startsWith('firebase:')) {
-      const methods = await fsSync.fsSetDefaultPayoutMethod(fbUid, id);
-      setMemberPayoutMethods(methods);
-    } else {
-      const res = await api.setDefaultPayoutMethod(memberToken, id);
-      setMemberPayoutMethods(res.payoutMethods);
+    try {
+      if (fbUid && memberToken.startsWith('firebase:')) {
+        const methods = await fsSync.fsSetDefaultPayoutMethod(fbUid, id);
+        setMemberPayoutMethods(methods);
+      } else {
+        const res = await api.setDefaultPayoutMethod(memberToken, id);
+        setMemberPayoutMethods(res.payoutMethods);
+      }
+      notify({
+        title: lang === 'fr' ? 'Méthode par défaut mise à jour' : 'Default payout method updated',
+        variant: 'info',
+      });
+    } catch (err: unknown) {
+      notify({
+        title: lang === 'fr' ? 'Mise à jour impossible' : 'Could not update default destination',
+        description: fsSync.formatAuthError(err),
+        variant: 'error',
+      });
     }
-    notify({
-      title: lang === 'fr' ? 'Méthode par défaut mise à jour' : 'Default payout method updated',
-      variant: 'info',
-    });
   };
 
   const handleDeletePayoutMethod = async (id: number) => {
     if (!memberToken) return;
-    if (fbUid && memberToken.startsWith('firebase:')) {
-      const methods = await fsSync.fsDeletePayoutMethod(fbUid, id);
-      setMemberPayoutMethods(methods);
-    } else {
-      const res = await api.deletePayoutMethod(memberToken, id);
-      setMemberPayoutMethods(res.payoutMethods);
+    try {
+      if (fbUid && memberToken.startsWith('firebase:')) {
+        const methods = await fsSync.fsDeletePayoutMethod(fbUid, id);
+        setMemberPayoutMethods(methods);
+      } else {
+        const res = await api.deletePayoutMethod(memberToken, id);
+        setMemberPayoutMethods(res.payoutMethods);
+      }
+      notify({
+        title: lang === 'fr' ? 'Compte / Carte supprimé(e)' : 'Saved destination removed',
+        variant: 'info',
+      });
+    } catch (err: unknown) {
+      notify({
+        title: lang === 'fr' ? 'Suppression impossible' : 'Could not remove saved destination',
+        description: fsSync.formatAuthError(err),
+        variant: 'error',
+      });
     }
-    notify({
-      title: lang === 'fr' ? 'Compte / Carte supprimé(e)' : 'Saved destination removed',
-      variant: 'info',
-    });
   };
 
   const handleSubmitBooking = async (
@@ -1042,7 +1156,7 @@ export default function App() {
     }
   };
 
-  // Multi-time Volunteer Form Submission -> SQLite + Member Reward Credit + Admin Notification
+  // Multi-time Volunteer Form Submission -> Cloud Firestore or SQLite + Admin Notification
   const handleSubmitVolunteer = async (payload: {
     memberName: string;
     memberEmail: string;
@@ -1057,37 +1171,82 @@ export default function App() {
     application: VolunteerApplication;
     notificationChannels?: NotificationDispatchSummary;
   } | null> => {
-    const res = await api.submitVolunteerApplication(memberToken, payload);
-    if (res.updatedUser && memberToken) {
-      setCurrentUser(res.updatedUser);
-      await refreshMemberState(memberToken);
+    try {
+      if (fbUid && memberToken?.startsWith('firebase:')) {
+        const matchedPlan = volunteerPlans.find((p) => p.id === payload.planId);
+        const application = await fsSync.fsSubmitVolunteerApplication(fbUid, payload, matchedPlan);
+        await refreshMemberState(memberToken);
+        if (adminToken) {
+          await refreshAdminOverview(adminToken);
+        }
+        notify({
+          title: lang === 'fr' ? 'Candidature bénévole envoyée !' : 'Volunteer Mission Submitted!',
+          description:
+            lang === 'fr'
+              ? `${application.planTitle} · En attente de validation Management`
+              : `${application.planTitle} · Pending Management review`,
+          variant: 'success',
+        });
+        return {
+          application,
+          notificationChannels: {
+            dashboard: true,
+            emailStatus: 'ready',
+            webhookStatus: 'unconfigured',
+          },
+        };
+      }
+      const res = await api.submitVolunteerApplication(memberToken, payload);
+      if (res.updatedUser && memberToken) {
+        setCurrentUser(res.updatedUser);
+        await refreshMemberState(memberToken);
+      }
+      await refreshBootstrap();
+      if (adminToken) {
+        await refreshAdminOverview(adminToken);
+      }
+      notify({
+        title: lang === 'fr' ? 'Candidature bénévole envoyée !' : 'Volunteer Mission Submitted!',
+        description: `${res.application.planTitle} (+${res.application.rewardEur}€ · +${res.application.rewardPoints} PTS)`,
+        variant: 'success',
+      });
+      return {
+        application: res.application,
+        notificationChannels: res.notificationChannels,
+      };
+    } catch (err: unknown) {
+      notify({
+        title: lang === 'fr' ? 'Envoi impossible' : 'Submission Failed',
+        description: fsSync.formatAuthError(err),
+        variant: 'error',
+      });
+      return null;
     }
-    await refreshBootstrap();
-    if (adminToken) {
-      await refreshAdminOverview(adminToken);
-    }
-    notify({
-      title: lang === 'fr' ? 'Candidature bénévole envoyée !' : 'Volunteer Mission Submitted!',
-      description: `${res.application.planTitle} (+${res.application.rewardEur}€ · +${res.application.rewardPoints} PTS)`,
-      variant: 'success',
-    });
-    return {
-      application: res.application,
-      notificationChannels: res.notificationChannels,
-    };
   };
 
-  // Support Chat & Contact Request two-way SQLite messaging
+  // Support Chat & Contact Request two-way messaging (Cloud Firestore + SQLite fallback)
   const handleSendUserMessage = useCallback(
     async (senderName: string, senderEmail: string, message: string, isDirectDesk = false) => {
       try {
-        const { message: saved } = await api.sendSupportMessage({
-          senderName,
-          senderEmail,
-          senderRole: 'user',
-          message,
-          readByUser: true,
-        });
+        let saved: SupportChatMessage;
+        if (fbUid && memberToken?.startsWith('firebase:')) {
+          saved = await fsSync.fsSendMessage(fbUid, {
+            senderName,
+            senderEmail,
+            senderRole: 'user',
+            message,
+            readByUser: true,
+          });
+        } else {
+          const res = await api.sendSupportMessage({
+            senderName,
+            senderEmail,
+            senderRole: 'user',
+            message,
+            readByUser: true,
+          });
+          saved = res.message;
+        }
         setMessages((prev) => [...prev, saved]);
         if (adminToken) {
           void refreshAdminOverview(adminToken);
@@ -1103,61 +1262,109 @@ export default function App() {
             variant: 'success',
           });
         }
-      } catch {
-        // ignore
+      } catch (err: unknown) {
+        if (isDirectDesk) {
+          notify({
+            title: lang === 'fr' ? 'Envoi impossible' : 'Message Failed',
+            description: fsSync.formatAuthError(err),
+            variant: 'error',
+          });
+        }
       }
     },
-    [adminToken, lang, muted, notify, refreshAdminOverview]
+    [adminToken, fbUid, lang, memberToken, muted, notify, refreshAdminOverview]
   );
 
   const handleReceiveAssistantReply = useCallback(
     async (targetEmail: string, targetName: string, replyText: string) => {
       try {
-        const { message: saved } = await api.sendSupportMessage({
-          senderName: targetName,
-          senderEmail: targetEmail,
-          senderRole: 'assistant',
-          message: replyText,
-          readByUser: supportOpen,
-        });
+        let saved: SupportChatMessage;
+        if (fbUid && memberToken?.startsWith('firebase:')) {
+          saved = await fsSync.fsSendMessage(fbUid, {
+            senderName: targetName,
+            senderEmail: targetEmail,
+            senderRole: 'assistant',
+            message: replyText,
+            readByUser: supportOpen,
+          });
+        } else {
+          const res = await api.sendSupportMessage({
+            senderName: targetName,
+            senderEmail: targetEmail,
+            senderRole: 'assistant',
+            message: replyText,
+            readByUser: supportOpen,
+          });
+          saved = res.message;
+        }
         setMessages((prev) => [...prev, saved]);
+      } catch {
+        // ignore assistant persistence failures silently
+      }
+    },
+    [fbUid, memberToken, supportOpen]
+  );
+
+  const handleMarkUserRead = useCallback(
+    async (targetEmail: string) => {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.senderEmail.toLowerCase() === targetEmail.toLowerCase() && !m.readByUser
+            ? { ...m, readByUser: true }
+            : m
+        )
+      );
+      try {
+        if (fbUid && memberToken?.startsWith('firebase:')) {
+          await fsSync.fsMarkUserMessagesRead(fbUid);
+        } else {
+          await api.markUserThreadRead(targetEmail);
+        }
       } catch {
         // ignore
       }
     },
-    [supportOpen]
+    [fbUid, memberToken]
   );
 
-  const handleMarkUserRead = useCallback(async (targetEmail: string) => {
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.senderEmail.toLowerCase() === targetEmail.toLowerCase() && !m.readByUser
-          ? { ...m, readByUser: true }
-          : m
-      )
-    );
-    try {
-      await api.markUserThreadRead(targetEmail);
-    } catch {
-      // ignore
+  const ensureCloudSessionActive = useCallback(() => {
+    if (adminToken === 'firebase-admin' && !isFirebaseAdminUser()) {
+      notify({
+        title: lang === 'fr' ? 'Reconnexion Google Admin requise' : 'Reconnect Google Cloud Admin',
+        description:
+          lang === 'fr'
+            ? 'Veuillez cliquer sur « Reconnecter Cloud Admin » en haut du tableau de bord.'
+            : 'Click "Reconnect Google Cloud Admin" at the top of the Management Desk to apply Cloud changes.',
+        variant: 'warning',
+      });
+      return false;
     }
-  }, []);
+    return true;
+  }, [adminToken, lang, notify]);
 
   // Admin Handlers wired to Cloud Firestore + SQLite REST Fallback
   const handleAdminApproveUser = async (userId: number) => {
-    if (!adminToken) return;
-    const res = isFirebaseAdminUser()
-      ? await fsSync.fsAdminApproveUser(userId, config.welcomeBonusAmount || 500)
-      : await api.adminApproveUser(adminToken, userId);
-    await refreshAdminOverview(adminToken);
-    if (currentUser?.id === userId && memberToken) {
-      await refreshMemberState(memberToken);
+    if (!adminToken || !ensureCloudSessionActive()) return;
+    try {
+      const res = isFirebaseAdminUser()
+        ? await fsSync.fsAdminApproveUser(userId, config.welcomeBonusAmount || 500)
+        : await api.adminApproveUser(adminToken, userId);
+      await refreshAdminOverview(adminToken);
+      if (currentUser?.id === userId && memberToken) {
+        await refreshMemberState(memberToken);
+      }
+      notify({
+        title: lang === 'fr' ? 'Membre approuvé' : 'Member Approved',
+        description: `${res.user.name} (+€${res.credited})`,
+        variant: 'success',
+      });
+    } catch (err: unknown) {
+      notify({
+        title: lang === 'fr' ? 'Approbation impossible' : 'Could not approve member',
+        description: fsSync.formatAuthError(err),
+        variant: 'error',
+      });
     }
-    notify({
-      title: lang === 'fr' ? 'Membre approuvé' : 'Member Approved',
-      description: `${res.user.name} (+€${res.credited})`,
-      variant: 'success',
-    });
   };
 
   const handleAdminCreateUser = async (
@@ -1166,7 +1373,7 @@ export default function App() {
     password: string,
     city: string
   ): Promise<boolean> => {
-    if (!adminToken) return false;
+    if (!adminToken || !ensureCloudSessionActive()) return false;
     try {
       if (isFirebaseAdminUser()) {
         const user = await fsSync.fsAdminCreateUser(
@@ -1206,69 +1413,126 @@ export default function App() {
   const handleAdminUpdateUser = async (
     userId: number,
     updates: Partial<SiteUser> & { newPassword?: string }
-  ) => {
-    if (!adminToken) return;
-    if (isFirebaseAdminUser()) {
-      await fsSync.fsAdminUpdateUser(userId, updates);
-    } else {
-      await api.adminUpdateUser(adminToken, userId, updates);
+  ): Promise<boolean> => {
+    if (!adminToken || !ensureCloudSessionActive()) return false;
+    try {
+      let passwordResetSent = false;
+      if (isFirebaseAdminUser()) {
+        const res = await fsSync.fsAdminUpdateUser(userId, {
+          ...updates,
+          welcomeBonusAmount: config.welcomeBonusAmount || 500,
+        });
+        passwordResetSent = res.passwordResetSent;
+      } else {
+        await api.adminUpdateUser(adminToken, userId, updates);
+      }
+      await refreshAdminOverview(adminToken);
+      if (currentUser?.id === userId && memberToken) {
+        await refreshMemberState(memberToken);
+      }
+      notify({
+        title: lang === 'fr' ? 'Membre mis à jour' : 'Member Updated',
+        description: passwordResetSent
+          ? lang === 'fr'
+            ? 'Un e-mail de réinitialisation sécurisé a été envoyé au membre.'
+            : 'A secure Firebase password reset link has been emailed to the member.'
+          : undefined,
+        variant: 'success',
+      });
+      return true;
+    } catch (err: unknown) {
+      notify({
+        title: lang === 'fr' ? 'Mise à jour impossible' : 'Could not update member',
+        description: fsSync.formatAuthError(err),
+        variant: 'error',
+      });
+      return false;
     }
-    await refreshAdminOverview(adminToken);
-    if (currentUser?.id === userId && memberToken) {
-      await refreshMemberState(memberToken);
-    }
-    notify({
-      title: lang === 'fr' ? 'Membre mis à jour' : 'Member Updated',
-      variant: 'success',
-    });
   };
 
   const handleConnectCloudAdmin = async () => {
-    const res = await fsSync.fsSignInWithGoogle(lang, currency);
-    if (!res.isAdmin) {
-      notify({
-        title: lang === 'fr' ? 'Compte non administrateur' : 'Admin Access Required',
-        description:
-          lang === 'fr'
-            ? 'Veuillez utiliser le compte Google vérifié martinantoinede@gmail.com ou keanu111400@gmail.com.'
-            : 'Please sign in with your verified admin Google account (martinantoinede@gmail.com or keanu111400@gmail.com).',
-        variant: 'warning',
-      });
-      return;
-    }
-    setFbUid(res.fbUser.uid);
-    setCloudAdminConnected(true);
-    setCloudStatus(getCloudConnectionStatus());
     try {
-      localStorage.setItem('se_admin_token_v1', 'firebase-admin');
-    } catch {
-      // ignore
+      const res = await fsSync.fsSignInWithGoogle(lang, currency);
+      if (!res.isAdmin) {
+        notify({
+          title: lang === 'fr' ? 'Compte non administrateur' : 'Admin Access Required',
+          description:
+            lang === 'fr'
+              ? 'Veuillez utiliser le compte Google vérifié martinantoinede@gmail.com ou keanu111400@gmail.com.'
+              : 'Please sign in with your verified admin Google account (martinantoinede@gmail.com or keanu111400@gmail.com).',
+          variant: 'warning',
+        });
+        return;
+      }
+      setFbUid(res.fbUser.uid);
+      setCloudAdminConnected(true);
+      setCloudAdminPaused(false);
+      setCloudStatus(getCloudConnectionStatus());
+      try {
+        localStorage.setItem('se_admin_token_v1', 'firebase-admin');
+      } catch {
+        // ignore
+      }
+      setAdminToken('firebase-admin');
+      await refreshAdminOverview('firebase-admin');
+      notify({
+        title: lang === 'fr' ? 'Cloud Firestore Admin connecté' : 'Cloud Firestore Admin Connected',
+        description: lang === 'fr' ? 'Synchronisation temps réel active.' : 'Cross-device member sync is active.',
+        variant: 'success',
+      });
+    } catch (err: unknown) {
+      notify({
+        title: lang === 'fr' ? 'Connexion Google Admin impossible' : 'Cloud Admin Sign-In Failed',
+        description: fsSync.formatAuthError(err),
+        variant: 'error',
+      });
     }
-    setAdminToken('firebase-admin');
-    await refreshAdminOverview('firebase-admin');
-    notify({
-      title: lang === 'fr' ? 'Cloud Firestore Admin connecté' : 'Cloud Firestore Admin Connected',
-      description: lang === 'fr' ? 'Synchronisation temps réel active.' : 'Cross-device member sync is active.',
-      variant: 'success',
-    });
   };
 
   const handleSyncCloudShowcase = async () => {
-    const count = await fsSync.fsSyncShowcaseToCloud({
-      config,
-      cmsContent,
-      siteMedia,
-      gallery,
-      charities,
-      volunteerPlans,
-      tourDates,
-    });
-    notify({
-      title: lang === 'fr' ? 'Contenu synchronisé vers le Cloud' : 'Showcase Synced to Cloud',
-      description: `${count} documents published.`,
-      variant: 'success',
-    });
+    try {
+      const count = await fsSync.fsSyncShowcaseToCloud({
+        config,
+        cmsContent,
+        siteMedia,
+        gallery,
+        charities,
+        volunteerPlans,
+        tourDates,
+      });
+      notify({
+        title: lang === 'fr' ? 'Contenu synchronisé vers le Cloud' : 'Showcase Synced to Cloud',
+        description: `${count} documents published.`,
+        variant: 'success',
+      });
+    } catch (err: unknown) {
+      notify({
+        title: lang === 'fr' ? 'Synchronisation impossible' : 'Cloud Sync Failed',
+        description: fsSync.formatAuthError(err),
+        variant: 'error',
+      });
+    }
   };
+
+  const handleRefreshDbStats = useCallback(async () => {
+    if (!adminToken) return;
+    if (adminToken === 'firebase-admin' && !isFirebaseAdminUser()) return;
+    setDbStatsLoading(true);
+    try {
+      const stats = isFirebaseAdminUser()
+        ? await fsSync.fsAdminFetchDatabaseStats()
+        : await api.adminFetchDatabaseStats(adminToken);
+      setDbStats(stats);
+    } catch {
+      notify({ title: 'Unable to load database stats', variant: 'error' });
+    } finally {
+      setDbStatsLoading(false);
+    }
+  }, [adminToken, notify]);
+
+  const handleResetExpiredClicks = useCallback(() => {
+    if (memberToken) void refreshMemberState(memberToken);
+  }, [memberToken, refreshMemberState]);
 
   return (
     <>
@@ -1321,7 +1585,7 @@ export default function App() {
             animateOverlay('admin', 900, () => setAdminToken(token));
           }}
           onAdminLogout={() => {
-            if (adminToken) {
+            if (adminToken && adminToken !== 'firebase-admin') {
               void fetch('/api/admin/logout', {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${adminToken}` },
@@ -1345,246 +1609,558 @@ export default function App() {
           onCreateUser={handleAdminCreateUser}
           onUpdateUser={handleAdminUpdateUser}
           onAdjustUserBalance={async (userId, delta) => {
-            if (!adminToken) return;
-            if (isFirebaseAdminUser()) {
-              await fsSync.fsAdminAdjustBalance(userId, delta);
-            } else {
-              await api.adminAdjustUserBalance(adminToken, userId, delta);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminAdjustBalance(userId, delta);
+              } else {
+                await api.adminAdjustUserBalance(adminToken, userId, delta);
+              }
+              await refreshAdminOverview(adminToken);
+              if (currentUser?.id === userId && memberToken) await refreshMemberState(memberToken);
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Ajustement impossible' : 'Could not adjust balance',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
             }
-            await refreshAdminOverview(adminToken);
-            if (currentUser?.id === userId && memberToken) await refreshMemberState(memberToken);
           }}
           onDeleteUser={async (userId) => {
-            if (!adminToken) return;
-            if (isFirebaseAdminUser()) {
-              await fsSync.fsAdminDeleteUser(userId);
-            } else {
-              await api.adminDeleteUser(adminToken, userId);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminDeleteUser(userId);
+              } else {
+                await api.adminDeleteUser(adminToken, userId);
+              }
+              await refreshAdminOverview(adminToken);
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Suppression impossible' : 'Could not delete member',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
             }
-            await refreshAdminOverview(adminToken);
           }}
           onUpdateBookingStatus={async (
             id: number,
             status: BookingStatus,
             extras?: { paymentStatus?: BookingPaymentStatus; adminNote?: string }
           ) => {
-            if (!adminToken) return;
-            const res = isFirebaseAdminUser()
-              ? { booking: await fsSync.fsAdminUpdateBookingStatus(id, status, extras) }
-              : await api.adminUpdateBookingStatus(adminToken, id, status, extras);
-            await refreshAdminOverview(adminToken);
-            if (memberToken) await refreshMemberState(memberToken);
-            const tCode = res.booking?.ticketCode;
-            const rCode = res.booking?.receiptNumber;
-            notify({
-              title: tCode
-                ? lang === 'fr'
-                  ? 'Billet & Reçu générés'
-                  : 'Ticket & Receipt Issued'
-                : lang === 'fr'
-                  ? 'Réservation mise à jour'
-                  : 'Booking & Payment Updated',
-              description: tCode ? `${tCode}${rCode ? ` · ${rCode}` : ''}` : undefined,
-              variant: 'success',
-            });
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              const res = isFirebaseAdminUser()
+                ? { booking: await fsSync.fsAdminUpdateBookingStatus(id, status, extras) }
+                : await api.adminUpdateBookingStatus(adminToken, id, status, extras);
+              await refreshAdminOverview(adminToken);
+              if (memberToken) await refreshMemberState(memberToken);
+              const tCode = res.booking?.ticketCode;
+              const rCode = res.booking?.receiptNumber;
+              notify({
+                title: tCode
+                  ? lang === 'fr'
+                    ? 'Billet & Reçu générés'
+                    : 'Ticket & Receipt Issued'
+                  : lang === 'fr'
+                    ? 'Réservation mise à jour'
+                    : 'Booking & Payment Updated',
+                description: tCode ? `${tCode}${rCode ? ` · ${rCode}` : ''}` : undefined,
+                variant: 'success',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Mise à jour impossible' : 'Could not update booking',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onDeleteBooking={async (id: number) => {
-            if (!adminToken) return;
-            await api.adminDeleteBooking(adminToken, id);
-            await refreshAdminOverview(adminToken);
-            if (memberToken) await refreshMemberState(memberToken);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminDeleteBooking(id);
+              } else {
+                await api.adminDeleteBooking(adminToken, id);
+              }
+              await refreshAdminOverview(adminToken);
+              if (memberToken) await refreshMemberState(memberToken);
+              notify({
+                title: lang === 'fr' ? 'Réservation supprimée' : 'Booking removed',
+                variant: 'info',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Suppression impossible' : 'Could not delete booking',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onAddGalleryItem={async (item) => {
             if (!adminToken) return;
-            await api.adminAddGalleryItem(adminToken, item);
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({
-              title: lang === 'fr' ? 'Image ajoutée à la Galerie 3D' : 'Added to 3D Gallery',
-              variant: 'success',
-            });
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminSaveGalleryItem(item);
+              } else {
+                await api.adminAddGalleryItem(adminToken, item);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({
+                title: lang === 'fr' ? 'Image ajoutée à la Galerie 3D' : 'Added to 3D Gallery',
+                variant: 'success',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Ajout impossible' : 'Could not add gallery item',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onUpdateGalleryItem={async (id, updates) => {
             if (!adminToken) return;
-            await api.adminUpdateGalleryItem(adminToken, id, updates);
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({ title: 'Gallery card updated', variant: 'success' });
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminSaveGalleryItem({ id, ...updates });
+              } else {
+                await api.adminUpdateGalleryItem(adminToken, id, updates);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({ title: 'Gallery card updated', variant: 'success' });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Mise à jour impossible' : 'Could not update gallery card',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onDeleteGalleryItem={async (id) => {
             if (!adminToken) return;
-            await api.adminDeleteGalleryItem(adminToken, id);
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminDeleteGalleryItem(id);
+              } else {
+                await api.adminDeleteGalleryItem(adminToken, id);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({
+                title: lang === 'fr' ? 'Image supprimée' : 'Gallery item removed',
+                variant: 'info',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Suppression impossible' : 'Could not delete gallery item',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onBulkDeleteGallery={async (ids) => {
             if (!adminToken) return;
-            const res = await api.adminBulkDeleteGallery(adminToken, ids);
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({ title: `Deleted ${res.deleted} gallery item(s)`, variant: 'info' });
+            try {
+              const count = isFirebaseAdminUser()
+                ? await fsSync.fsAdminBulkDeleteGallery(ids)
+                : (await api.adminBulkDeleteGallery(adminToken, ids)).deleted;
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({ title: `Deleted ${count} gallery item(s)`, variant: 'info' });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Suppression impossible' : 'Could not delete gallery items',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onUploadMedia={async (items) => {
             if (!adminToken) return;
-            const res = await api.adminUploadMedia(adminToken, items);
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({ title: `Uploaded ${res.uploaded.length} image(s)`, variant: 'success' });
+            if (adminToken === 'firebase-admin') {
+              notify({
+                title: lang === 'fr' ? 'Stockage local requis' : 'Direct File Upload Unavailable in Cloud Mode',
+                description:
+                  lang === 'fr'
+                    ? 'Collez une URL d’image directe ou connectez-vous via le mot de passe Management.'
+                    : 'Paste a direct image URL in the gallery/banner editor, or sign in with the Management passcode for file uploads.',
+                variant: 'warning',
+              });
+              return;
+            }
+            try {
+              const res = await api.adminUploadMedia(adminToken, items);
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({ title: `Uploaded ${res.uploaded.length} image(s)`, variant: 'success' });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Téléversement impossible' : 'Image upload failed',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onReplaceMedia={async (oldFilename, dataUrl, newFilename) => {
             if (!adminToken) return;
-            await api.adminReplaceMedia(adminToken, {
-              oldFilename,
-              filename: newFilename,
-              dataUrl,
-            });
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({ title: 'Image replaced & updated live across platform', variant: 'success' });
+            if (adminToken === 'firebase-admin') {
+              notify({
+                title: lang === 'fr' ? 'Action locale uniquement' : 'Local Storage Action Only',
+                description:
+                  lang === 'fr'
+                    ? 'Utilisez la connexion Management par mot de passe pour remplacer des fichiers locaux.'
+                    : 'Sign in with the Management passcode to replace local uploaded files.',
+                variant: 'warning',
+              });
+              return;
+            }
+            try {
+              await api.adminReplaceMedia(adminToken, {
+                oldFilename,
+                filename: newFilename,
+                dataUrl,
+              });
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({ title: 'Image replaced & updated live across platform', variant: 'success' });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Remplacement impossible' : 'Could not replace media',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onDeleteMedia={async (filename) => {
             if (!adminToken) return;
-            await api.adminDeleteMedia(adminToken, filename);
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({ title: 'Media file deleted', variant: 'info' });
+            if (adminToken === 'firebase-admin') {
+              notify({
+                title: lang === 'fr' ? 'Action locale uniquement' : 'Local Storage Action Only',
+                description:
+                  lang === 'fr'
+                    ? 'Utilisez la connexion Management par mot de passe pour supprimer des fichiers locaux.'
+                    : 'Sign in with the Management passcode to delete local uploaded files.',
+                variant: 'warning',
+              });
+              return;
+            }
+            try {
+              await api.adminDeleteMedia(adminToken, filename);
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({ title: 'Media file deleted', variant: 'info' });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Suppression impossible' : 'Could not delete media',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onBulkDeleteMedia={async (filenames) => {
             if (!adminToken) return;
-            const res = await api.adminBulkDeleteMedia(adminToken, filenames);
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({ title: `Deleted ${res.deleted} media file(s)`, variant: 'info' });
+            if (adminToken === 'firebase-admin') {
+              notify({
+                title: lang === 'fr' ? 'Action locale uniquement' : 'Local Storage Action Only',
+                description:
+                  lang === 'fr'
+                    ? 'Utilisez la connexion Management par mot de passe pour supprimer des fichiers locaux.'
+                    : 'Sign in with the Management passcode to delete local uploaded files.',
+                variant: 'warning',
+              });
+              return;
+            }
+            try {
+              const res = await api.adminBulkDeleteMedia(adminToken, filenames);
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({ title: `Deleted ${res.deleted} media file(s)`, variant: 'info' });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Suppression impossible' : 'Could not delete media files',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onUpdateSiteMedia={async (slots) => {
-            if (!adminToken) return;
-            if (isFirebaseAdminUser()) {
-              await fsSync.fsAdminSaveSiteMedia(slots);
-            } else {
-              await api.adminUpdateSiteMedia(adminToken, slots);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminSaveSiteMedia(slots);
+              } else {
+                await api.adminUpdateSiteMedia(adminToken, slots);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({ title: 'Live site banner updated!', variant: 'success' });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Mise à jour impossible' : 'Could not update media',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
             }
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({ title: 'Live site banner updated!', variant: 'success' });
           }}
           onReviewWithdrawal={async (id: number, status: WithdrawalStatus, adminNote: string) => {
-            if (!adminToken) return;
-            if (isFirebaseAdminUser()) {
-              await fsSync.fsAdminReviewWithdrawal(id, status, adminNote);
-            } else {
-              await api.adminReviewWithdrawal(adminToken, id, status, adminNote);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminReviewWithdrawal(id, status, adminNote);
+              } else {
+                await api.adminReviewWithdrawal(adminToken, id, status, adminNote);
+              }
+              await refreshAdminOverview(adminToken);
+              if (memberToken) await refreshMemberState(memberToken);
+              notify({ title: `Withdrawal marked ${status}`, variant: status === 'approved' ? 'success' : 'info' });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Action impossible' : 'Could not update withdrawal',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
             }
-            await refreshAdminOverview(adminToken);
-            if (memberToken) await refreshMemberState(memberToken);
-            notify({ title: `Withdrawal marked ${status}`, variant: status === 'approved' ? 'success' : 'info' });
           }}
           onSaveVolunteerPlan={async (plan) => {
-            if (!adminToken) return;
-            await api.adminSaveVolunteerPlan(adminToken, plan);
-            await refreshAdminOverview(adminToken);
-            notify({ title: lang === 'fr' ? 'Plan bénévole enregistré' : 'Volunteer Plan Saved', variant: 'success' });
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminSaveVolunteerPlan(plan);
+              } else {
+                await api.adminSaveVolunteerPlan(adminToken, plan);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              notify({ title: lang === 'fr' ? 'Plan bénévole enregistré' : 'Volunteer Plan Saved', variant: 'success' });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Sauvegarde impossible' : 'Could not save volunteer plan',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onDeleteVolunteerPlan={async (id) => {
-            if (!adminToken) return;
-            await api.adminDeleteVolunteerPlan(adminToken, id);
-            await refreshAdminOverview(adminToken);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminDeleteVolunteerPlan(id);
+              } else {
+                await api.adminDeleteVolunteerPlan(adminToken, id);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Suppression impossible' : 'Could not delete volunteer plan',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onSaveCharity={async (charity) => {
-            if (!adminToken) return;
-            await api.adminSaveCharity(adminToken, charity);
-            await refreshAdminOverview(adminToken);
-            notify({ title: lang === 'fr' ? 'Association enregistrée' : 'Charity Saved', variant: 'success' });
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminSaveCharity(charity);
+              } else {
+                await api.adminSaveCharity(adminToken, charity);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              notify({ title: lang === 'fr' ? 'Association enregistrée' : 'Charity Saved', variant: 'success' });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Sauvegarde impossible' : 'Could not save charity',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onDeleteCharity={async (id) => {
-            if (!adminToken) return;
-            await api.adminDeleteCharity(adminToken, id);
-            await refreshAdminOverview(adminToken);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminDeleteCharity(id);
+              } else {
+                await api.adminDeleteCharity(adminToken, id);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Suppression impossible' : 'Could not delete charity',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onUpdateVolunteerApp={async (id: number, status: VolunteerStatus, adminReply: string) => {
-            if (!adminToken) return;
-            const res = isFirebaseAdminUser()
-              ? { application: await fsSync.fsAdminUpdateVolunteerApp(id, status, adminReply) }
-              : await api.adminUpdateVolunteerApp(adminToken, id, status, adminReply);
-            await refreshAdminOverview(adminToken);
-            if (memberToken) await refreshMemberState(memberToken);
-            const passCode = res.application?.accessPassCode;
-            notify({
-              title: passCode
-                ? lang === 'fr'
-                  ? 'Carte 3D Bénévole émise'
-                  : '3D Volunteer Pass Issued'
-                : lang === 'fr'
-                  ? 'Dossier bénévole mis à jour'
-                  : 'Volunteer Application Updated',
-              description: passCode || undefined,
-              variant: 'success',
-            });
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              const res = isFirebaseAdminUser()
+                ? { application: await fsSync.fsAdminUpdateVolunteerApp(id, status, adminReply) }
+                : await api.adminUpdateVolunteerApp(adminToken, id, status, adminReply);
+              await refreshAdminOverview(adminToken);
+              if (memberToken) await refreshMemberState(memberToken);
+              const passCode = res.application?.accessPassCode;
+              notify({
+                title: passCode
+                  ? lang === 'fr'
+                    ? 'Carte 3D Bénévole émise'
+                    : '3D Volunteer Pass Issued'
+                  : lang === 'fr'
+                    ? 'Dossier bénévole mis à jour'
+                    : 'Volunteer Application Updated',
+                description: passCode || undefined,
+                variant: 'success',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Mise à jour impossible' : 'Could not update volunteer application',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onUpdateConfig={async (nextCfg) => {
-            if (!adminToken) return;
-            if (isFirebaseAdminUser()) {
-              await fsSync.fsAdminSaveConfig(nextCfg);
-            } else {
-              await api.adminSaveConfig(adminToken, nextCfg);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminSaveConfig(nextCfg);
+              } else {
+                await api.adminSaveConfig(adminToken, nextCfg);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Sauvegarde impossible' : 'Could not save settings',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
             }
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
           }}
           adminAccount={adminAccount}
           onUpdateAdminCredentials={async (payload) => {
             if (!adminToken) return;
-            const res = await api.adminUpdateCredentials(adminToken, payload);
-            setAdminAccount(res.adminAccount);
-            notify({
-              title: lang === 'fr' ? 'Identifiants Admin mis à jour' : 'Admin Credentials Updated',
-              description: res.adminAccount.email,
-              variant: 'success',
-            });
+            if (adminToken === 'firebase-admin') {
+              notify({
+                title: lang === 'fr' ? 'Géré via Google Auth' : 'Managed via Google Account',
+                description:
+                  lang === 'fr'
+                    ? 'Le mot de passe local Management se modifie après connexion par mot de passe.'
+                    : 'Local Management credentials can only be updated when signed in with the Management passcode.',
+                variant: 'warning',
+              });
+              return;
+            }
+            try {
+              const res = await api.adminUpdateCredentials(adminToken, payload);
+              setAdminAccount(res.adminAccount);
+              notify({
+                title: lang === 'fr' ? 'Identifiants Admin mis à jour' : 'Admin Credentials Updated',
+                description: res.adminAccount.email,
+                variant: 'success',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Mise à jour impossible' : 'Could not update credentials',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onMarkMessagesReadByAdmin={async () => {
             if (!adminToken) return;
-            await api.adminMarkMessagesRead(adminToken);
-            await refreshAdminOverview(adminToken);
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminMarkMessagesRead();
+              } else {
+                await api.adminMarkMessagesRead(adminToken);
+              }
+              await refreshAdminOverview(adminToken);
+            } catch {
+              // avoid unhandled rejection
+            }
           }}
           onAdminReplyMessage={async (targetEmail, targetName, replyText) => {
-            if (!adminToken) return;
-            await api.adminReplySupportMessage(adminToken, targetEmail, targetName, replyText);
-            await refreshAdminOverview(adminToken);
-            if (memberToken) await refreshMemberState(memberToken);
-            playSuccessChime(muted);
-            notify({
-              title: lang === 'fr' ? 'Réponse envoyée au membre' : 'Reply Sent to Member',
-              description: targetName,
-              variant: 'success',
-            });
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminReplyMessage(targetEmail, targetName, replyText);
+              } else {
+                await api.adminReplySupportMessage(adminToken, targetEmail, targetName, replyText);
+              }
+              await refreshAdminOverview(adminToken);
+              if (memberToken) await refreshMemberState(memberToken);
+              playSuccessChime(muted);
+              notify({
+                title: lang === 'fr' ? 'Réponse envoyée au membre' : 'Reply Sent to Member',
+                description: targetName,
+                variant: 'success',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Envoi impossible' : 'Could not send reply',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           onMarkNotificationsRead={async () => {
             if (!adminToken) return;
-            if (isFirebaseAdminUser()) {
-              await fsSync.fsAdminMarkNotificationsRead();
-            } else {
-              await api.adminMarkNotificationsRead(adminToken);
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminMarkNotificationsRead();
+              } else {
+                await api.adminMarkNotificationsRead(adminToken);
+              }
+              await refreshAdminOverview(adminToken);
+            } catch {
+              // Avoid unhandled rejection when marking alerts read
             }
-            await refreshAdminOverview(adminToken);
           }}
           onTestNotification={async () => {
             if (!adminToken) return;
-            const res = await api.adminTestNotification(adminToken);
-            await refreshAdminOverview(adminToken);
-            notify({
-              title: 'Test alert logged',
-              description: `Management inbox recorded · Automation ${res.dispatch.webhookStatus}`,
-              variant: 'success',
-            });
+            if (adminToken === 'firebase-admin') {
+              notify({
+                title: lang === 'fr' ? 'Test disponible en mode local' : 'Local Server Test Only',
+                description:
+                  lang === 'fr'
+                    ? 'Connectez-vous avec le mot de passe Management pour tester le webhook serveur.'
+                    : 'Sign in with the Management passcode to send server-side webhook test alerts.',
+                variant: 'info',
+              });
+              return;
+            }
+            try {
+              const res = await api.adminTestNotification(adminToken);
+              await refreshAdminOverview(adminToken);
+              notify({
+                title: 'Test alert logged',
+                description: `Management inbox recorded · Automation ${res.dispatch.webhookStatus}`,
+                variant: 'success',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Test impossible' : 'Test alert failed',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           pushSubscribed={push.isSubscribed}
           pushBusy={push.busy}
@@ -1594,96 +2170,135 @@ export default function App() {
           dbStats={dbStats}
           dbStatsLoading={dbStatsLoading}
           onSaveCms={async (updates) => {
-            if (!adminToken) return;
-            if (isFirebaseAdminUser()) {
-              await fsSync.fsAdminSaveCms(updates);
-            } else {
-              await api.adminUpdateCmsContent(adminToken, updates);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminSaveCms(updates);
+              } else {
+                await api.adminUpdateCmsContent(adminToken, updates);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({
+                title: lang === 'fr' ? 'Contenu CMS publié' : 'CMS content published live',
+                variant: 'success',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Publication impossible' : 'Could not publish CMS',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
             }
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({
-              title: lang === 'fr' ? 'Contenu CMS publié' : 'CMS content published live',
-              variant: 'success',
-            });
           }}
           onResetCms={async () => {
-            if (!adminToken) return;
-            if (isFirebaseAdminUser()) {
-              await fsSync.fsAdminSaveCms({});
-            } else {
-              await api.adminResetCmsContent(adminToken);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminSaveCms({});
+              } else {
+                await api.adminResetCmsContent(adminToken);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({
+                title: lang === 'fr' ? 'Contenu réinitialisé' : 'CMS reset to defaults',
+                variant: 'info',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Réinitialisation impossible' : 'Could not reset CMS',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
             }
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({
-              title: lang === 'fr' ? 'Contenu réinitialisé' : 'CMS reset to defaults',
-              variant: 'info',
-            });
           }}
           onSaveTourDate={async (tour) => {
-            if (!adminToken) return;
-            if (isFirebaseAdminUser()) {
-              await fsSync.fsAdminSaveTourDate(tour);
-            } else {
-              await api.adminSaveTourDate(adminToken, tour);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminSaveTourDate(tour);
+              } else {
+                await api.adminSaveTourDate(adminToken, tour);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({
+                title: lang === 'fr' ? 'Date de tournée enregistrée' : 'Tour date saved live',
+                variant: 'success',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Sauvegarde impossible' : 'Could not save tour date',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
             }
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({
-              title: lang === 'fr' ? 'Date de tournée enregistrée' : 'Tour date saved live',
-              variant: 'success',
-            });
           }}
           onDeleteTourDate={async (id) => {
-            if (!adminToken) return;
-            if (isFirebaseAdminUser()) {
-              await fsSync.fsAdminDeleteTourDate(id);
-            } else {
-              await api.adminDeleteTourDate(adminToken, id);
+            if (!adminToken || !ensureCloudSessionActive()) return;
+            try {
+              if (isFirebaseAdminUser()) {
+                await fsSync.fsAdminDeleteTourDate(id);
+              } else {
+                await api.adminDeleteTourDate(adminToken, id);
+              }
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({
+                title: lang === 'fr' ? 'Date supprimée' : 'Tour date removed',
+                variant: 'info',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Suppression impossible' : 'Could not delete tour date',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
             }
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({
-              title: lang === 'fr' ? 'Date supprimée' : 'Tour date removed',
-              variant: 'info',
-            });
           }}
           onResetDefaultGallery={async () => {
             if (!adminToken) return;
-            await api.adminResetDefaultGallery(adminToken);
-            await refreshAdminOverview(adminToken);
-            await refreshBootstrap();
-            broadcastSync();
-            notify({
-              title: lang === 'fr' ? 'Galerie par défaut restaurée' : 'Default gallery restored',
-              variant: 'info',
-            });
+            if (adminToken === 'firebase-admin') {
+              notify({
+                title: lang === 'fr' ? 'Action locale uniquement' : 'Local Server Action Only',
+                description:
+                  lang === 'fr'
+                    ? 'Connectez-vous avec le mot de passe Management pour restaurer la galerie par défaut.'
+                    : 'Sign in with the Management passcode to restore the bundled default gallery.',
+                variant: 'info',
+              });
+              return;
+            }
+            try {
+              await api.adminResetDefaultGallery(adminToken);
+              await refreshAdminOverview(adminToken);
+              await refreshBootstrap();
+              broadcastSync();
+              notify({
+                title: lang === 'fr' ? 'Galerie par défaut restaurée' : 'Default gallery restored',
+                variant: 'info',
+              });
+            } catch (err: unknown) {
+              notify({
+                title: lang === 'fr' ? 'Restauration impossible' : 'Could not restore gallery',
+                description: fsSync.formatAuthError(err),
+                variant: 'error',
+              });
+            }
           }}
           cloudAdminConnected={cloudAdminConnected}
+          cloudAdminPaused={cloudAdminPaused}
           cloudStatus={cloudStatus}
           onConnectCloudAdmin={handleConnectCloudAdmin}
           onSyncCloudShowcase={handleSyncCloudShowcase}
-          onRefreshDbStats={async () => {
-            if (!adminToken) return;
-            setDbStatsLoading(true);
-            try {
-              const stats = isFirebaseAdminUser()
-                ? await fsSync.fsAdminFetchDatabaseStats()
-                : await api.adminFetchDatabaseStats(adminToken);
-              setDbStats(stats);
-            } catch {
-              notify({ title: 'Unable to load database stats', variant: 'error' });
-            } finally {
-              setDbStatsLoading(false);
-            }
-          }}
+          onRefreshDbStats={handleRefreshDbStats}
           onExportDbJson={async () => {
-            if (!adminToken) return;
+            if (!adminToken || !ensureCloudSessionActive()) return;
             try {
               const payload = isFirebaseAdminUser()
                 ? await fsSync.fsAdminExportJson()
@@ -1765,9 +2380,7 @@ export default function App() {
           onDeletePayoutMethod={handleDeletePayoutMethod}
           onClaimDailyCheckIn={handleClaimDailyCheckIn}
           onPurchaseBooster={handlePurchaseBooster}
-          onResetExpiredClicks={() => {
-            if (memberToken) void refreshMemberState(memberToken);
-          }}
+          onResetExpiredClicks={handleResetExpiredClicks}
           onOpenBookingModal={() => {
             setPendingBookingPrefill(null);
             setBookingModalOpen(true);

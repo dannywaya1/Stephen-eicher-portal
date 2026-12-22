@@ -112,11 +112,14 @@ export const SupportBubbleWidget: React.FC<SupportBubbleWidgetProps> = ({
     [messages, activeEmail]
   );
 
+  const onMarkUserReadRef = useRef(onMarkUserRead);
+  onMarkUserReadRef.current = onMarkUserRead;
+
   useEffect(() => {
     if (open && unreadCount > 0) {
-      onMarkUserRead(activeEmail);
+      onMarkUserReadRef.current(activeEmail);
     }
-  }, [open, unreadCount, activeEmail, onMarkUserRead]);
+  }, [open, unreadCount, activeEmail]);
 
   useEffect(() => {
     if (currentUser) {
