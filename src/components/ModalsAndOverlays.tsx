@@ -41,6 +41,8 @@ interface AuthModalProps {
     password: string,
     city: string
   ) => Promise<{ ok: boolean; error?: string }>;
+  onGoogleSignIn?: () => Promise<{ ok: boolean; error?: string; pending?: boolean }>;
+  onPasswordResetEmail?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onOpenAdminDesk?: () => void;
 }
 
@@ -53,6 +55,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onLoginSubmit,
   onRegisterSubmit,
+  onGoogleSignIn,
+  onPasswordResetEmail,
   onOpenAdminDesk,
 }) => {
   const fr = lang === 'fr';
@@ -126,12 +130,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const city = regCity.trim() || 'Paris';
     const pass = regPass.trim();
 
-    if (!name || !email || pass.length < 4) {
+    if (!name || !email || pass.length < 6) {
       setFeedback({
         type: 'err',
         text: fr
-          ? 'Veuillez renseigner votre nom, un email valide et un mot de passe (4+ caractères).'
-          : 'Please enter your name, a valid email, and a password (4+ characters).',
+          ? 'Veuillez renseigner votre nom, un email valide et un mot de passe (6+ caractères).'
+          : 'Please enter your name, a valid email, and a password with at least 6 characters.',
       });
       return;
     }
@@ -165,6 +169,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
     setBusy(true);
     try {
+      if (onPasswordResetEmail) {
+        const res = await onPasswordResetEmail(cleanEmail);
+        if (!res.ok) {
+          throw new Error(res.error || 'Unable to send reset email.');
+        }
+        setFeedback({
+          type: 'ok',
+          text:
+            res.message ||
+            (fr
+              ? 'Un lien de réinitialisation a été envoyé à votre adresse email.'
+              : 'We have sent a password reset link to your email address. Please check your inbox.'),
+        });
+        return;
+      }
       const res = await api.requestPasswordReset(cleanEmail);
       setForgotStep('verify');
       setFeedback({
@@ -174,7 +193,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     } catch (err: unknown) {
       setFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Unable to send recovery code.',
+        text: err instanceof Error ? err.message : 'Unable to send password reset email.',
       });
     } finally {
       setBusy(false);
@@ -430,6 +449,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     {busy ? (fr ? 'Vérification…' : 'Signing in…') : fr ? 'Se connecter' : 'Log in'}
                   </button>
                 </div>
+
+                {onGoogleSignIn && (
+                  <div className="pt-2 space-y-2.5">
+                    <div className="flex items-center gap-3 text-[10px] uppercase tracking-[0.12em] text-[var(--muted)]">
+                      <span className="h-px flex-1 bg-[var(--line)]" />
+                      <span>{fr ? 'ou' : 'or'}</span>
+                      <span className="h-px flex-1 bg-[var(--line)]" />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setFeedback(null);
+                        setBusy(true);
+                        const res = await onGoogleSignIn();
+                        setBusy(false);
+                        if (!res.ok) {
+                          setFeedback({
+                            type: res.pending ? 'warn' : 'err',
+                            text: res.error || (fr ? 'Connexion Google impossible.' : 'Google sign-in could not be completed.'),
+                          });
+                        }
+                      }}
+                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--bg-alt)] border border-[var(--line)] hover:border-[var(--gold)]/60 text-[var(--text)] text-xs font-semibold inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-55 transition-colors"
+                    >
+                      <span className="w-4 h-4 rounded-full bg-white text-[#111] font-bold text-[10px] inline-flex items-center justify-center">
+                        G
+                      </span>
+                      <span>{fr ? 'Continuer avec Google' : 'Continue with Google'}</span>
+                    </button>
+                  </div>
+                )}
               </motion.form>
             ) : tab === 'forgot' ? (
               <motion.div
@@ -685,6 +736,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     {busy ? (fr ? 'Création…' : 'Creating…') : fr ? 'Rejoindre' : 'Join Now'}
                   </button>
                 </div>
+
+                {onGoogleSignIn && (
+                  <div className="pt-2 space-y-2.5">
+                    <div className="flex items-center gap-3 text-[10px] uppercase tracking-[0.12em] text-[var(--muted)]">
+                      <span className="h-px flex-1 bg-[var(--line)]" />
+                      <span>{fr ? 'ou' : 'or'}</span>
+                      <span className="h-px flex-1 bg-[var(--line)]" />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setFeedback(null);
+                        setBusy(true);
+                        const res = await onGoogleSignIn();
+                        setBusy(false);
+                        if (!res.ok) {
+                          setFeedback({
+                            type: res.pending ? 'warn' : 'err',
+                            text: res.error || (fr ? 'Inscription Google impossible.' : 'Google sign-up could not be completed.'),
+                          });
+                        }
+                      }}
+                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--bg-alt)] border border-[var(--line)] hover:border-[var(--gold)]/60 text-[var(--text)] text-xs font-semibold inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-55 transition-colors"
+                    >
+                      <span className="w-4 h-4 rounded-full bg-white text-[#111] font-bold text-[10px] inline-flex items-center justify-center">
+                        G
+                      </span>
+                      <span>{fr ? 'S’inscrire avec Google' : 'Sign up with Google'}</span>
+                    </button>
+                  </div>
+                )}
               </motion.form>
             )}
           </AnimatePresence>

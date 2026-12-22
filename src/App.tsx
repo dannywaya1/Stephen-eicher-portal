@@ -12,6 +12,14 @@ import {
   saveLang,
 } from './services/refData';
 import * as api from './services/api';
+import { onAuthStateChanged } from 'firebase/auth';
+import {
+  auth,
+  getCloudConnectionStatus,
+  isFirebaseAdminUser,
+  testConnection,
+} from './firebase';
+import * as fsSync from './services/firestoreSync';
 import {
   AdminAccountInfo,
   AdminNotification,
@@ -156,6 +164,9 @@ export default function App() {
   const [dbStatsLoading, setDbStatsLoading] = useState(false);
   const [adminOverviewLoading, setAdminOverviewLoading] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [fbUid, setFbUid] = useState<string | null>(null);
+  const [cloudAdminConnected, setCloudAdminConnected] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState(() => getCloudConnectionStatus());
 
   const [viewMode, setViewMode] = useState<'site' | 'volunteer' | 'dashboard' | 'admin'>(() => {
     if (typeof window === 'undefined') return 'site';
@@ -213,47 +224,106 @@ export default function App() {
 
   const refreshBootstrap = useCallback(async () => {
     try {
-      const data = await api.fetchBootstrap();
-      setConfig(data.config);
-      setGallery(data.gallery);
-      setCharities(data.charities);
-      setVolunteerPlans(data.volunteerPlans);
-      setCommunityImpact(data.communityImpact);
-      if (data.siteMedia) setSiteMedia(data.siteMedia);
-      if (data.volunteerLeaderboard) setVolunteerLeaderboard(data.volunteerLeaderboard);
-      if (data.cmsContent) setCmsContent(data.cmsContent);
-      if (data.tourDates) setTourDates(data.tourDates);
+      const [apiRes, fsRes] = await Promise.allSettled([
+        api.fetchBootstrap(),
+        fsSync.fsFetchPublicBootstrap(),
+      ]);
+      if (apiRes.status === 'fulfilled') {
+        const data = apiRes.value;
+        setConfig(data.config);
+        setGallery(data.gallery);
+        setCharities(data.charities);
+        setVolunteerPlans(data.volunteerPlans);
+        setCommunityImpact(data.communityImpact);
+        if (data.siteMedia) setSiteMedia(data.siteMedia);
+        if (data.volunteerLeaderboard) setVolunteerLeaderboard(data.volunteerLeaderboard);
+        if (data.cmsContent) setCmsContent(data.cmsContent);
+        if (data.tourDates) setTourDates(data.tourDates);
+      }
+      if (fsRes.status === 'fulfilled') {
+        const f = fsRes.value;
+        if (f.config) setConfig((prev) => ({ ...prev, ...f.config! }));
+        if (f.cmsContent && Object.keys(f.cmsContent).length > 0) setCmsContent(f.cmsContent);
+        if (f.siteMedia) setSiteMedia((prev) => ({ ...prev, ...f.siteMedia! }));
+        if (f.gallery.length > 0) setGallery(f.gallery);
+        if (f.charities.length > 0) setCharities(f.charities);
+        if (f.volunteerPlans.length > 0) setVolunteerPlans(f.volunteerPlans);
+        if (f.tourDates.length > 0) setTourDates(f.tourDates);
+      }
+      setCloudStatus(getCloudConnectionStatus());
       setSyncError(null);
     } catch {
       // Keep saved public showcase data quietly without cluttering auth or public pages
     }
   }, []);
 
-  const refreshMemberState = useCallback(async (tokenToUse: string) => {
-    try {
-      const state = await api.fetchMemberState(tokenToUse);
-      setCurrentUser(state.user);
-      setMemberBookings(state.bookings);
-      setMemberLedger(state.ledger);
-      setMemberVolunteers(state.volunteerApplications);
-      setMemberWithdrawals(state.withdrawals || []);
-      setMemberPayoutMethods(state.payoutMethods || []);
-      setCheckIn(state.checkIn);
-      setClicker(state.clicker);
-      setMessages(state.messages);
-      setSyncError(null);
-    } catch {
-      setSyncError(
-        lang === 'fr'
-          ? 'Impossible d’actualiser votre profil pour le moment.'
-          : 'Could not refresh your member account right now.'
-      );
-    }
-  }, [lang]);
+  const refreshMemberState = useCallback(
+    async (tokenToUse: string) => {
+      try {
+        if (tokenToUse.startsWith('firebase:')) {
+          const uid = tokenToUse.slice('firebase:'.length);
+          const state = await fsSync.fsFetchMemberState(uid, config);
+          setCurrentUser(state.user);
+          setMemberBookings(state.bookings);
+          setMemberLedger(state.ledger);
+          setMemberVolunteers(state.volunteerApplications);
+          setMemberWithdrawals(state.withdrawals || []);
+          setMemberPayoutMethods(state.payoutMethods || []);
+          setCheckIn(state.checkIn);
+          setClicker(state.clicker);
+          setMessages(state.messages);
+          setSyncError(null);
+          return;
+        }
+        const state = await api.fetchMemberState(tokenToUse);
+        setCurrentUser(state.user);
+        setMemberBookings(state.bookings);
+        setMemberLedger(state.ledger);
+        setMemberVolunteers(state.volunteerApplications);
+        setMemberWithdrawals(state.withdrawals || []);
+        setMemberPayoutMethods(state.payoutMethods || []);
+        setCheckIn(state.checkIn);
+        setClicker(state.clicker);
+        setMessages(state.messages);
+        setSyncError(null);
+      } catch {
+        setSyncError(
+          lang === 'fr'
+            ? 'Impossible d’actualiser votre profil pour le moment.'
+            : 'Could not refresh your member account right now.'
+        );
+      }
+    },
+    [config, lang]
+  );
 
   const refreshAdminOverview = useCallback(async (tokenToUse: string) => {
     setAdminOverviewLoading(true);
     try {
+      if (isFirebaseAdminUser() || tokenToUse === 'firebase-admin') {
+        if (!isFirebaseAdminUser()) {
+          throw Object.assign(new Error('Cloud Admin session expired.'), { status: 401 });
+        }
+        const ov = await fsSync.fsAdminFetchOverview();
+        setAdminUsers(ov.users);
+        setAdminBookings(ov.bookings);
+        setAdminVolunteers(ov.volunteers);
+        setAdminMessages(ov.messages);
+        setAdminWithdrawals(ov.withdrawals);
+        setAdminNotifications(ov.notifications);
+        if (ov.charities.length > 0) setCharities(ov.charities);
+        if (ov.volunteerPlans.length > 0) setVolunteerPlans(ov.volunteerPlans);
+        if (ov.gallery.length > 0) setGallery(ov.gallery);
+        if (ov.siteMedia) setSiteMedia(ov.siteMedia);
+        if (ov.cmsContent && Object.keys(ov.cmsContent).length > 0) setCmsContent(ov.cmsContent);
+        if (ov.tourDates.length > 0) setTourDates(ov.tourDates);
+        if (ov.config) setConfig(ov.config);
+        setCloudAdminConnected(true);
+        setCloudStatus(getCloudConnectionStatus());
+        setSyncError(null);
+        void fsSync.fsAdminFetchDatabaseStats().then(setDbStats).catch(() => {});
+        return;
+      }
       const ov = await api.fetchAdminOverview(tokenToUse);
       setAdminUsers(ov.users);
       setAdminBookings(ov.bookings);
@@ -344,6 +414,41 @@ export default function App() {
       if (ch) ch.close();
     };
   }, [refreshBootstrap]);
+
+  useEffect(() => {
+    void testConnection().then(() => setCloudStatus(getCloudConnectionStatus()));
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        setFbUid(null);
+        setCloudAdminConnected(false);
+        return;
+      }
+      setFbUid(fbUser.uid);
+      const isAdm = isFirebaseAdminUser();
+      setCloudAdminConnected(isAdm);
+      if (fsSync.isRegistrationInFlight(fbUser.uid)) {
+        return;
+      }
+      try {
+        const state = await fsSync.fsFetchMemberState(fbUser.uid);
+        if (state.user.approved || isAdm) {
+          setCurrentUser(state.user);
+          setMemberToken(`firebase:${fbUser.uid}`);
+          setMemberBookings(state.bookings);
+          setMemberLedger(state.ledger);
+          setMemberVolunteers(state.volunteerApplications);
+          setMemberWithdrawals(state.withdrawals);
+          setMemberPayoutMethods(state.payoutMethods);
+          setCheckIn(state.checkIn);
+          setClicker(state.clicker);
+          setMessages(state.messages);
+        }
+      } catch {
+        // Keep session silent if offline or awaiting approval
+      }
+    });
+    return unsub;
+  }, []);
 
   useEffect(() => {
     if (!adminToken) return;
@@ -441,13 +546,29 @@ export default function App() {
     });
   };
 
-  // Authentication via SQLite backend
+  // Cloud Firestore Auth (with seamless REST fallback for legacy accounts)
   const handleLoginSubmit = async (
     email: string,
     password: string
   ): Promise<{ ok: boolean; error?: string; pending?: boolean }> => {
     try {
-      const { user, token } = await api.loginMember(email, password);
+      const { user, fbUser } = await fsSync.fsLoginEmailMember(email, password);
+      const isAdm = isFirebaseAdminUser();
+      setFbUid(fbUser.uid);
+      setCloudAdminConnected(isAdm);
+
+      if (!user.approved && config.requireAdminApproval && !isAdm) {
+        return {
+          ok: false,
+          pending: true,
+          error:
+            lang === 'fr'
+              ? `Votre compte (${user.email}) est bien enregistré et attend l’approbation du Bureau Management pour créditer votre bonus de bienvenue de €${config.welcomeBonusAmount}.`
+              : `Your account (${user.email}) is saved and waiting for Management Desk approval. Once approved, your €${config.welcomeBonusAmount} welcome deposit will be credited automatically.`,
+        };
+      }
+
+      const token = `firebase:${fbUser.uid}`;
       setAuthModalOpen(false);
       setBufferUserName(user.name);
       playSuccessChime(muted);
@@ -468,13 +589,34 @@ export default function App() {
         }
       });
       return { ok: true };
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Login failed';
-      return {
-        ok: false,
-        error: msg,
-        pending: msg.toLowerCase().includes('pending'),
-      };
+    } catch (fbErr: unknown) {
+      // Fallback for pre-Firebase legacy accounts on local/SQLite backend
+      try {
+        const { user, token } = await api.loginMember(email, password);
+        setAuthModalOpen(false);
+        setBufferUserName(user.name);
+        playSuccessChime(muted);
+        setMemberToken(token);
+        setCurrentUser(user);
+        setLang(user.preferredLang);
+        setCurrency(user.preferredCurrency);
+        await refreshMemberState(token);
+        animateOverlay('welcome', 1300, () => {
+          setViewMode('dashboard');
+          notify({
+            title: lang === 'fr' ? `Bon retour, ${user.name}` : `Welcome back, ${user.name}`,
+            variant: 'success',
+          });
+          if (pendingBookingPrefill) setBookingModalOpen(true);
+        });
+        return { ok: true };
+      } catch (apiErr: unknown) {
+        const apiMsg = apiErr instanceof Error ? apiErr.message : '';
+        if (apiMsg.toLowerCase().includes('pending')) {
+          return { ok: false, pending: true, error: apiMsg };
+        }
+        return { ok: false, error: fsSync.formatAuthError(fbErr) };
+      }
     }
   };
 
@@ -485,7 +627,7 @@ export default function App() {
     city: string
   ): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const { user, token } = await api.registerMember({
+      const { user, fbUser } = await fsSync.fsRegisterEmailMember({
         name,
         email,
         password,
@@ -493,49 +635,149 @@ export default function App() {
         lang,
         currency,
       });
+      setFbUid(fbUser.uid);
+
+      // Mirror registration quietly to REST backend if available
+      void api
+        .registerMember({ name, email, password, city, lang, currency })
+        .catch(() => {});
 
       setAuthModalOpen(false);
       setBufferUserName(user.name);
       playSuccessChime(muted);
 
       animateOverlay('signup', 1350, () => {
-        if (token && user.approved) {
+        if (!config.requireAdminApproval || user.approved) {
+          const token = `firebase:${fbUser.uid}`;
           setMemberToken(token);
           setCurrentUser(user);
           void refreshMemberState(token);
           setViewMode('dashboard');
           notify({
-            title: lang === 'fr' ? 'Bienvenue sur votre espace !' : 'Welcome aboard!',
-            description:
-              lang === 'fr'
-                ? `Votre dépôt de bienvenue de €${config.welcomeBonusAmount} a été crédité.`
-                : `Your €${config.welcomeBonusAmount} welcome deposit has been credited.`,
+            title: lang === 'fr' ? 'Bienvenue dans le Cercle !' : 'Welcome to the Circle!',
             variant: 'success',
           });
         } else {
           setAuthInitialTab('login');
           setAuthModalOpen(true);
           notify({
-            title: lang === 'fr' ? 'Compte créé !' : 'Registration Submitted!',
+            title: lang === 'fr' ? 'Compte créé avec succès !' : 'Account Created!',
             description:
               lang === 'fr'
-                ? `Votre compte attend l’approbation Admin pour créditer €${config.welcomeBonusAmount}.`
-                : `Awaiting Admin approval — you get €${config.welcomeBonusAmount} welcome deposit upon approval.`,
+                ? `Votre profil est enregistré sur tous vos appareils et attend l’approbation Admin (€${config.welcomeBonusAmount}).`
+                : `Your account is saved across all devices and awaiting Management Desk approval (€${config.welcomeBonusAmount} bonus).`,
             variant: 'info',
           });
         }
       });
       return { ok: true };
     } catch (err: unknown) {
-      return {
-        ok: false,
-        error: err instanceof Error ? err.message : 'Registration error',
-      };
+      return { ok: false, error: fsSync.formatAuthError(err) };
     }
+  };
+
+  const handleGoogleSignIn = async (): Promise<{ ok: boolean; error?: string; pending?: boolean }> => {
+    try {
+      const { user, fbUser, isAdmin } = await fsSync.fsSignInWithGoogle(lang, currency);
+      setFbUid(fbUser.uid);
+      setCloudAdminConnected(isAdmin);
+
+      if (!user.approved && config.requireAdminApproval && !isAdmin) {
+        return {
+          ok: false,
+          pending: true,
+          error:
+            lang === 'fr'
+              ? `Votre compte Google (${user.email}) est enregistré et attend l’approbation du Bureau Management.`
+              : `Your Google account (${user.email}) is saved and awaiting Management Desk approval.`,
+        };
+      }
+
+      const token = `firebase:${fbUser.uid}`;
+      setAuthModalOpen(false);
+      setBufferUserName(user.name);
+      playSuccessChime(muted);
+      setMemberToken(token);
+      setCurrentUser(user);
+      setLang(user.preferredLang);
+      setCurrency(user.preferredCurrency);
+      await refreshMemberState(token);
+
+      if (isAdmin && viewMode === 'admin') {
+        try {
+          localStorage.setItem('se_admin_token_v1', 'firebase-admin');
+        } catch {
+          // ignore
+        }
+        setAdminToken('firebase-admin');
+        return { ok: true };
+      }
+
+      animateOverlay('welcome', 1100, () => {
+        setViewMode('dashboard');
+        notify({
+          title: lang === 'fr' ? `Bienvenue, ${user.name}` : `Welcome, ${user.name}`,
+          variant: 'success',
+        });
+      });
+      return { ok: true };
+    } catch (err: unknown) {
+      return { ok: false, error: fsSync.formatAuthError(err) };
+    }
+  };
+
+  const handlePasswordResetEmail = async (
+    email: string
+  ): Promise<{ ok: boolean; message?: string; error?: string }> => {
+    try {
+      await fsSync.fsSendPasswordReset(email);
+      return {
+        ok: true,
+        message:
+          lang === 'fr'
+            ? `Un lien de réinitialisation vient d’être envoyé à ${email}. Vérifiez votre boîte de réception.`
+            : `A password reset link has been sent to ${email}. Please check your inbox and spam folder.`,
+      };
+    } catch (err: unknown) {
+      return { ok: false, error: fsSync.formatAuthError(err) };
+    }
+  };
+
+  const handleUpdateMemberProfile = async (updates: {
+    name: string;
+    city: string;
+    preferredLang: Lang;
+    preferredCurrency: DisplayCurrency;
+  }) => {
+    if (!currentUser) return;
+    if (fbUid && memberToken?.startsWith('firebase:')) {
+      const updated = await fsSync.fsUpdateMemberProfile(fbUid, updates);
+      setCurrentUser(updated);
+      setLang(updated.preferredLang);
+      setCurrency(updated.preferredCurrency);
+      notify({
+        title: lang === 'fr' ? 'Paramètres enregistrés' : 'Account settings saved',
+        description: lang === 'fr' ? 'Synchronisé sur tous vos appareils.' : 'Synced across all devices.',
+        variant: 'success',
+      });
+      return;
+    }
+    setCurrentUser((prev) => (prev ? { ...prev, ...updates } : prev));
+    setLang(updates.preferredLang);
+    setCurrency(updates.preferredCurrency);
+    notify({
+      title: lang === 'fr' ? 'Préférences enregistrées' : 'Preferences saved locally',
+      variant: 'success',
+    });
   };
 
   const handleLogout = () => {
     setBufferUserName(currentUser?.name || 'Member');
+    if (fbUid) {
+      fsSync.clearCachedMember(fbUid);
+    }
+    void fsSync.fsSignOut().catch(() => {});
+    setFbUid(null);
     setMemberToken(null);
     setCurrentUser(null);
     setMemberBookings([]);
@@ -550,11 +792,14 @@ export default function App() {
     });
   };
 
-  // Clicker & Boosters synced to SQLite
+  // Clicker & Boosters synced to Cloud Firestore / SQLite
   const handleClickerTap = async (earnedEur: number, pointsEarned = 5) => {
     if (!memberToken || !currentUser) return;
     try {
-      const res = await api.postClickerTap(memberToken, earnedEur, pointsEarned);
+      const res =
+        fbUid && memberToken.startsWith('firebase:')
+          ? await fsSync.fsPostClickerTap(fbUid, currentUser, clicker, earnedEur, pointsEarned, config)
+          : await api.postClickerTap(memberToken, earnedEur, pointsEarned);
       setCurrentUser(res.user);
       setClicker(res.clicker);
       if (res.justUnlockedElite) {
@@ -621,9 +866,12 @@ export default function App() {
   };
 
   const handleClaimDailyCheckIn = async () => {
-    if (!memberToken) return null;
+    if (!memberToken || !currentUser) return null;
     try {
-      const res = await api.postDailyCheckIn(memberToken);
+      const res =
+        fbUid && memberToken.startsWith('firebase:')
+          ? await fsSync.fsPostDailyCheckIn(fbUid, currentUser, config)
+          : await api.postDailyCheckIn(memberToken);
       setCurrentUser(res.user);
       setCheckIn(res.checkIn);
       await refreshMemberState(memberToken);
@@ -656,8 +904,11 @@ export default function App() {
   };
 
   const handleConvertPoints = async (points: number) => {
-    if (!memberToken) return;
-    const res = await api.postConvertPoints(memberToken, points);
+    if (!memberToken || !currentUser) return;
+    const res =
+      fbUid && memberToken.startsWith('firebase:')
+        ? await fsSync.fsPostConvertPoints(fbUid, currentUser, points, config)
+        : await api.postConvertPoints(memberToken, points);
     setCurrentUser(res.user);
     await refreshMemberState(memberToken);
     if (res.justUnlockedElite) {
@@ -675,8 +926,11 @@ export default function App() {
     method: string,
     destination: string
   ) => {
-    if (!memberToken) return;
-    const res = await api.submitWithdrawalRequest(memberToken, { amountEur, method, destination });
+    if (!memberToken || !currentUser) return;
+    const res =
+      fbUid && memberToken.startsWith('firebase:')
+        ? await fsSync.fsSubmitWithdrawal(fbUid, currentUser, { amountEur, method, destination })
+        : await api.submitWithdrawalRequest(memberToken, { amountEur, method, destination });
     setCurrentUser(res.user);
     await refreshMemberState(memberToken);
     if (adminToken) await refreshAdminOverview(adminToken);
@@ -697,7 +951,17 @@ export default function App() {
     brand?: string;
     isDefault?: boolean;
   }) => {
-    if (!memberToken) return;
+    if (!memberToken || !currentUser) return;
+    if (fbUid && memberToken.startsWith('firebase:')) {
+      const methods = await fsSync.fsSavePayoutMethod(fbUid, currentUser.email, payload);
+      setMemberPayoutMethods(methods);
+      notify({
+        title: lang === 'fr' ? 'Compte / Carte enregistré(e)' : 'Payout Destination Saved',
+        description: payload.label,
+        variant: 'success',
+      });
+      return;
+    }
     const res = await api.savePayoutMethod(memberToken, payload);
     setMemberPayoutMethods(res.payoutMethods);
     notify({
@@ -709,8 +973,13 @@ export default function App() {
 
   const handleSetDefaultPayoutMethod = async (id: number) => {
     if (!memberToken) return;
-    const res = await api.setDefaultPayoutMethod(memberToken, id);
-    setMemberPayoutMethods(res.payoutMethods);
+    if (fbUid && memberToken.startsWith('firebase:')) {
+      const methods = await fsSync.fsSetDefaultPayoutMethod(fbUid, id);
+      setMemberPayoutMethods(methods);
+    } else {
+      const res = await api.setDefaultPayoutMethod(memberToken, id);
+      setMemberPayoutMethods(res.payoutMethods);
+    }
     notify({
       title: lang === 'fr' ? 'Méthode par défaut mise à jour' : 'Default payout method updated',
       variant: 'info',
@@ -719,8 +988,13 @@ export default function App() {
 
   const handleDeletePayoutMethod = async (id: number) => {
     if (!memberToken) return;
-    const res = await api.deletePayoutMethod(memberToken, id);
-    setMemberPayoutMethods(res.payoutMethods);
+    if (fbUid && memberToken.startsWith('firebase:')) {
+      const methods = await fsSync.fsDeletePayoutMethod(fbUid, id);
+      setMemberPayoutMethods(methods);
+    } else {
+      const res = await api.deletePayoutMethod(memberToken, id);
+      setMemberPayoutMethods(res.payoutMethods);
+    }
     notify({
       title: lang === 'fr' ? 'Compte / Carte supprimé(e)' : 'Saved destination removed',
       variant: 'info',
@@ -733,9 +1007,13 @@ export default function App() {
     tier: string,
     extras?: { quantity?: number; priceEur?: number; paymentReference?: string }
   ) => {
-    if (!memberToken) return;
+    if (!memberToken || !currentUser) return;
     try {
-      await api.createMemberBooking(memberToken, date, venue, tier, extras);
+      if (fbUid && memberToken.startsWith('firebase:')) {
+        await fsSync.fsCreateBooking(fbUid, currentUser, date, venue, tier, extras);
+      } else {
+        await api.createMemberBooking(memberToken, date, venue, tier, extras);
+      }
       await refreshMemberState(memberToken);
       if (adminToken) await refreshAdminOverview(adminToken);
       setPendingBookingPrefill(null);
@@ -865,10 +1143,12 @@ export default function App() {
     }
   }, []);
 
-  // Admin Handlers wired to SQLite REST API + Cross-Platform Live Refresh
+  // Admin Handlers wired to Cloud Firestore + SQLite REST Fallback
   const handleAdminApproveUser = async (userId: number) => {
     if (!adminToken) return;
-    const res = await api.adminApproveUser(adminToken, userId);
+    const res = isFirebaseAdminUser()
+      ? await fsSync.fsAdminApproveUser(userId, config.welcomeBonusAmount || 500)
+      : await api.adminApproveUser(adminToken, userId);
     await refreshAdminOverview(adminToken);
     if (currentUser?.id === userId && memberToken) {
       await refreshMemberState(memberToken);
@@ -888,6 +1168,23 @@ export default function App() {
   ): Promise<boolean> => {
     if (!adminToken) return false;
     try {
+      if (isFirebaseAdminUser()) {
+        const user = await fsSync.fsAdminCreateUser(
+          { name, email, password, city, lang, currency },
+          config.welcomeBonusAmount || 500
+        );
+        // Best-effort mirror to local backend
+        if (adminToken !== 'firebase-admin') {
+          void api.adminCreateUser(adminToken, { name, email, password, city }).catch(() => {});
+        }
+        await refreshAdminOverview(adminToken);
+        notify({
+          title: lang === 'fr' ? 'Membre créé dans le Cloud' : 'Member Created in Cloud',
+          description: `${user.name} · +€${config.welcomeBonusAmount}`,
+          variant: 'success',
+        });
+        return true;
+      }
       const { user } = await api.adminCreateUser(adminToken, { name, email, password, city });
       await refreshAdminOverview(adminToken);
       notify({
@@ -896,7 +1193,12 @@ export default function App() {
         variant: 'success',
       });
       return true;
-    } catch {
+    } catch (err: unknown) {
+      notify({
+        title: lang === 'fr' ? 'Erreur création membre' : 'Could not create member',
+        description: fsSync.formatAuthError(err),
+        variant: 'error',
+      });
       return false;
     }
   };
@@ -906,13 +1208,64 @@ export default function App() {
     updates: Partial<SiteUser> & { newPassword?: string }
   ) => {
     if (!adminToken) return;
-    await api.adminUpdateUser(adminToken, userId, updates);
+    if (isFirebaseAdminUser()) {
+      await fsSync.fsAdminUpdateUser(userId, updates);
+    } else {
+      await api.adminUpdateUser(adminToken, userId, updates);
+    }
     await refreshAdminOverview(adminToken);
     if (currentUser?.id === userId && memberToken) {
       await refreshMemberState(memberToken);
     }
     notify({
       title: lang === 'fr' ? 'Membre mis à jour' : 'Member Updated',
+      variant: 'success',
+    });
+  };
+
+  const handleConnectCloudAdmin = async () => {
+    const res = await fsSync.fsSignInWithGoogle(lang, currency);
+    if (!res.isAdmin) {
+      notify({
+        title: lang === 'fr' ? 'Compte non administrateur' : 'Admin Access Required',
+        description:
+          lang === 'fr'
+            ? 'Veuillez utiliser le compte Google vérifié martinantoinede@gmail.com ou keanu111400@gmail.com.'
+            : 'Please sign in with your verified admin Google account (martinantoinede@gmail.com or keanu111400@gmail.com).',
+        variant: 'warning',
+      });
+      return;
+    }
+    setFbUid(res.fbUser.uid);
+    setCloudAdminConnected(true);
+    setCloudStatus(getCloudConnectionStatus());
+    try {
+      localStorage.setItem('se_admin_token_v1', 'firebase-admin');
+    } catch {
+      // ignore
+    }
+    setAdminToken('firebase-admin');
+    await refreshAdminOverview('firebase-admin');
+    notify({
+      title: lang === 'fr' ? 'Cloud Firestore Admin connecté' : 'Cloud Firestore Admin Connected',
+      description: lang === 'fr' ? 'Synchronisation temps réel active.' : 'Cross-device member sync is active.',
+      variant: 'success',
+    });
+  };
+
+  const handleSyncCloudShowcase = async () => {
+    const count = await fsSync.fsSyncShowcaseToCloud({
+      config,
+      cmsContent,
+      siteMedia,
+      gallery,
+      charities,
+      volunteerPlans,
+      tourDates,
+    });
+    notify({
+      title: lang === 'fr' ? 'Contenu synchronisé vers le Cloud' : 'Showcase Synced to Cloud',
+      description: `${count} documents published.`,
       variant: 'success',
     });
   };
@@ -993,13 +1346,21 @@ export default function App() {
           onUpdateUser={handleAdminUpdateUser}
           onAdjustUserBalance={async (userId, delta) => {
             if (!adminToken) return;
-            await api.adminAdjustUserBalance(adminToken, userId, delta);
+            if (isFirebaseAdminUser()) {
+              await fsSync.fsAdminAdjustBalance(userId, delta);
+            } else {
+              await api.adminAdjustUserBalance(adminToken, userId, delta);
+            }
             await refreshAdminOverview(adminToken);
             if (currentUser?.id === userId && memberToken) await refreshMemberState(memberToken);
           }}
           onDeleteUser={async (userId) => {
             if (!adminToken) return;
-            await api.adminDeleteUser(adminToken, userId);
+            if (isFirebaseAdminUser()) {
+              await fsSync.fsAdminDeleteUser(userId);
+            } else {
+              await api.adminDeleteUser(adminToken, userId);
+            }
             await refreshAdminOverview(adminToken);
           }}
           onUpdateBookingStatus={async (
@@ -1008,7 +1369,9 @@ export default function App() {
             extras?: { paymentStatus?: BookingPaymentStatus; adminNote?: string }
           ) => {
             if (!adminToken) return;
-            const res = await api.adminUpdateBookingStatus(adminToken, id, status, extras);
+            const res = isFirebaseAdminUser()
+              ? { booking: await fsSync.fsAdminUpdateBookingStatus(id, status, extras) }
+              : await api.adminUpdateBookingStatus(adminToken, id, status, extras);
             await refreshAdminOverview(adminToken);
             if (memberToken) await refreshMemberState(memberToken);
             const tCode = res.booking?.ticketCode;
@@ -1103,7 +1466,11 @@ export default function App() {
           }}
           onUpdateSiteMedia={async (slots) => {
             if (!adminToken) return;
-            await api.adminUpdateSiteMedia(adminToken, slots);
+            if (isFirebaseAdminUser()) {
+              await fsSync.fsAdminSaveSiteMedia(slots);
+            } else {
+              await api.adminUpdateSiteMedia(adminToken, slots);
+            }
             await refreshAdminOverview(adminToken);
             await refreshBootstrap();
             broadcastSync();
@@ -1111,7 +1478,11 @@ export default function App() {
           }}
           onReviewWithdrawal={async (id: number, status: WithdrawalStatus, adminNote: string) => {
             if (!adminToken) return;
-            await api.adminReviewWithdrawal(adminToken, id, status, adminNote);
+            if (isFirebaseAdminUser()) {
+              await fsSync.fsAdminReviewWithdrawal(id, status, adminNote);
+            } else {
+              await api.adminReviewWithdrawal(adminToken, id, status, adminNote);
+            }
             await refreshAdminOverview(adminToken);
             if (memberToken) await refreshMemberState(memberToken);
             notify({ title: `Withdrawal marked ${status}`, variant: status === 'approved' ? 'success' : 'info' });
@@ -1140,7 +1511,9 @@ export default function App() {
           }}
           onUpdateVolunteerApp={async (id: number, status: VolunteerStatus, adminReply: string) => {
             if (!adminToken) return;
-            const res = await api.adminUpdateVolunteerApp(adminToken, id, status, adminReply);
+            const res = isFirebaseAdminUser()
+              ? { application: await fsSync.fsAdminUpdateVolunteerApp(id, status, adminReply) }
+              : await api.adminUpdateVolunteerApp(adminToken, id, status, adminReply);
             await refreshAdminOverview(adminToken);
             if (memberToken) await refreshMemberState(memberToken);
             const passCode = res.application?.accessPassCode;
@@ -1158,7 +1531,11 @@ export default function App() {
           }}
           onUpdateConfig={async (nextCfg) => {
             if (!adminToken) return;
-            await api.adminSaveConfig(adminToken, nextCfg);
+            if (isFirebaseAdminUser()) {
+              await fsSync.fsAdminSaveConfig(nextCfg);
+            } else {
+              await api.adminSaveConfig(adminToken, nextCfg);
+            }
             await refreshAdminOverview(adminToken);
             await refreshBootstrap();
           }}
@@ -1192,7 +1569,11 @@ export default function App() {
           }}
           onMarkNotificationsRead={async () => {
             if (!adminToken) return;
-            await api.adminMarkNotificationsRead(adminToken);
+            if (isFirebaseAdminUser()) {
+              await fsSync.fsAdminMarkNotificationsRead();
+            } else {
+              await api.adminMarkNotificationsRead(adminToken);
+            }
             await refreshAdminOverview(adminToken);
           }}
           onTestNotification={async () => {
@@ -1214,7 +1595,11 @@ export default function App() {
           dbStatsLoading={dbStatsLoading}
           onSaveCms={async (updates) => {
             if (!adminToken) return;
-            await api.adminUpdateCmsContent(adminToken, updates);
+            if (isFirebaseAdminUser()) {
+              await fsSync.fsAdminSaveCms(updates);
+            } else {
+              await api.adminUpdateCmsContent(adminToken, updates);
+            }
             await refreshAdminOverview(adminToken);
             await refreshBootstrap();
             broadcastSync();
@@ -1225,7 +1610,11 @@ export default function App() {
           }}
           onResetCms={async () => {
             if (!adminToken) return;
-            await api.adminResetCmsContent(adminToken);
+            if (isFirebaseAdminUser()) {
+              await fsSync.fsAdminSaveCms({});
+            } else {
+              await api.adminResetCmsContent(adminToken);
+            }
             await refreshAdminOverview(adminToken);
             await refreshBootstrap();
             broadcastSync();
@@ -1236,7 +1625,11 @@ export default function App() {
           }}
           onSaveTourDate={async (tour) => {
             if (!adminToken) return;
-            await api.adminSaveTourDate(adminToken, tour);
+            if (isFirebaseAdminUser()) {
+              await fsSync.fsAdminSaveTourDate(tour);
+            } else {
+              await api.adminSaveTourDate(adminToken, tour);
+            }
             await refreshAdminOverview(adminToken);
             await refreshBootstrap();
             broadcastSync();
@@ -1247,7 +1640,11 @@ export default function App() {
           }}
           onDeleteTourDate={async (id) => {
             if (!adminToken) return;
-            await api.adminDeleteTourDate(adminToken, id);
+            if (isFirebaseAdminUser()) {
+              await fsSync.fsAdminDeleteTourDate(id);
+            } else {
+              await api.adminDeleteTourDate(adminToken, id);
+            }
             await refreshAdminOverview(adminToken);
             await refreshBootstrap();
             broadcastSync();
@@ -1267,11 +1664,17 @@ export default function App() {
               variant: 'info',
             });
           }}
+          cloudAdminConnected={cloudAdminConnected}
+          cloudStatus={cloudStatus}
+          onConnectCloudAdmin={handleConnectCloudAdmin}
+          onSyncCloudShowcase={handleSyncCloudShowcase}
           onRefreshDbStats={async () => {
             if (!adminToken) return;
             setDbStatsLoading(true);
             try {
-              const stats = await api.adminFetchDatabaseStats(adminToken);
+              const stats = isFirebaseAdminUser()
+                ? await fsSync.fsAdminFetchDatabaseStats()
+                : await api.adminFetchDatabaseStats(adminToken);
               setDbStats(stats);
             } catch {
               notify({ title: 'Unable to load database stats', variant: 'error' });
@@ -1282,7 +1685,9 @@ export default function App() {
           onExportDbJson={async () => {
             if (!adminToken) return;
             try {
-              const payload = await api.adminExportDatabaseJson(adminToken);
+              const payload = isFirebaseAdminUser()
+                ? await fsSync.fsAdminExportJson()
+                : await api.adminExportDatabaseJson(adminToken);
               const blob = new Blob([JSON.stringify(payload, null, 2)], {
                 type: 'application/json',
               });
@@ -1376,6 +1781,21 @@ export default function App() {
           onToggleMute={toggleMute}
           onOpenSupport={() => setSupportOpen(true)}
           onOpenEliteModal={() => setEliteModalOpen(true)}
+          onUpdateProfile={handleUpdateMemberProfile}
+          onRequestPasswordReset={async (email) => {
+            const res = await handlePasswordResetEmail(email);
+            notify({
+              title: res.ok
+                ? lang === 'fr'
+                  ? 'Email envoyé'
+                  : 'Reset email sent'
+                : lang === 'fr'
+                  ? 'Envoi impossible'
+                  : 'Unable to send email',
+              description: res.ok ? res.message : res.error,
+              variant: res.ok ? 'success' : 'error',
+            });
+          }}
           pushSubscribed={push.isSubscribed}
           pushBusy={push.busy}
           onTogglePush={handleTogglePush}
@@ -1436,6 +1856,8 @@ export default function App() {
         }}
         onLoginSubmit={handleLoginSubmit}
         onRegisterSubmit={handleRegisterSubmit}
+        onGoogleSignIn={handleGoogleSignIn}
+        onPasswordResetEmail={handlePasswordResetEmail}
       />
 
       <BookingModal

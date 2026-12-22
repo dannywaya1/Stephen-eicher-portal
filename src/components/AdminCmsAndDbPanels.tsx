@@ -368,6 +368,15 @@ interface AdminDatabasePanelProps {
   lang: Lang;
   stats: DatabaseStats | null;
   loading: boolean;
+  cloudAdminConnected?: boolean;
+  cloudStatus?: {
+    state: string;
+    projectId: string;
+    databaseId: string;
+    message: string;
+  };
+  onConnectCloudAdmin?: () => Promise<void>;
+  onSyncCloudShowcase?: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onExportJson: () => Promise<void>;
 }
@@ -382,14 +391,158 @@ export const AdminDatabasePanel: React.FC<AdminDatabasePanelProps> = ({
   lang,
   stats,
   loading,
+  cloudAdminConnected = false,
+  cloudStatus,
+  onConnectCloudAdmin,
+  onSyncCloudShowcase,
   onRefresh,
   onExportJson,
 }) => {
   const fr = lang === 'fr';
   const [exporting, setExporting] = useState(false);
+  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+
+  const cloudOnline = cloudStatus?.state === 'connected';
 
   return (
     <div className="space-y-6">
+      {/* Cloud Firestore & Multi-Device Persistence Card */}
+      <div className="bg-[var(--bg-card)] border border-[var(--line)] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+                  cloudAdminConnected
+                    ? 'text-[var(--accent-green)]'
+                    : cloudOnline
+                      ? 'text-[var(--gold)]'
+                      : 'text-[var(--muted)]'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    cloudAdminConnected
+                      ? 'bg-[var(--accent-green)]'
+                      : cloudOnline
+                        ? 'bg-[var(--gold)]'
+                        : 'bg-amber-400'
+                  }`}
+                />
+                {cloudAdminConnected
+                  ? fr
+                    ? 'Cloud Firestore Admin Actif'
+                    : 'Cloud Firestore Admin Active'
+                  : cloudOnline
+                    ? fr
+                      ? 'Cloud Firestore Prêt (Connectez Google)'
+                      : 'Cloud Firestore Online'
+                    : fr
+                      ? 'Mode local actif (reconnexion automatique)'
+                      : 'Local Backup Mode Active'}
+              </span>
+            </div>
+            <h3 className="font-serif-display text-xl sm:text-2xl text-[var(--text)]">
+              {fr ? 'Base Cloud & Synchronisation Multi-Appareils' : 'Cloud Database & Cross-Device Sync'}
+            </h3>
+            <p className="text-xs text-[var(--muted)] leading-relaxed max-w-2xl">
+              {cloudAdminConnected
+                ? fr
+                  ? 'Tous les comptes membres, réservations, retraits et réglages sont synchronisés en temps réel entre tous les appareils et rafraîchissements.'
+                  : 'All member profiles, registrations, bookings, withdrawals, and settings stay safely synced across every device and browser refresh.'
+                : fr
+                  ? 'Connectez votre compte Google Admin vérifié pour gérer directement tous les membres Cloud Firestore et synchroniser les données publiques.'
+                  : 'Connect your verified Google Admin account to manage Cloud Firestore member accounts directly and publish showcase updates across all devices.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!cloudAdminConnected && onConnectCloudAdmin && (
+              <button
+                type="button"
+                disabled={connecting}
+                onClick={async () => {
+                  setConnecting(true);
+                  try {
+                    await onConnectCloudAdmin();
+                  } finally {
+                    setConnecting(false);
+                  }
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--gold)] text-[#0a0a0c] font-semibold text-xs border-0 inline-flex items-center gap-2 cursor-pointer hover:opacity-90 disabled:opacity-50"
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>
+                  {connecting
+                    ? fr
+                      ? 'Connexion…'
+                      : 'Connecting…'
+                    : fr
+                      ? 'Connecter Cloud Admin'
+                      : 'Connect Cloud Admin'}
+                </span>
+              </button>
+            )}
+            {cloudAdminConnected && onSyncCloudShowcase && (
+              <button
+                type="button"
+                disabled={syncingCloud}
+                onClick={async () => {
+                  setSyncingCloud(true);
+                  try {
+                    await onSyncCloudShowcase();
+                  } finally {
+                    setSyncingCloud(false);
+                  }
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[var(--gold)]/55 text-[var(--gold)] bg-transparent font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--gold)]/10 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingCloud ? 'animate-spin' : ''}`} />
+                <span>
+                  {syncingCloud
+                    ? fr
+                      ? 'Synchronisation…'
+                      : 'Syncing…'
+                    : fr
+                      ? 'Publier vers le Cloud'
+                      : 'Sync Showcase to Cloud'}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {cloudStatus && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-[var(--line)]">
+            <div className="rounded-xl bg-[var(--bg-alt)] border border-[var(--line)] px-3.5 py-2.5 min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.08em] text-[var(--muted)]">
+                Firebase Project
+              </div>
+              <div className="text-xs font-mono-num text-[var(--text)] truncate mt-0.5">
+                {cloudStatus.projectId || '—'}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[var(--bg-alt)] border border-[var(--line)] px-3.5 py-2.5 min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.08em] text-[var(--muted)]">
+                Firestore Database ID
+              </div>
+              <div className="text-xs font-mono-num text-[var(--text)] truncate mt-0.5">
+                {cloudStatus.databaseId || '—'}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[var(--bg-alt)] border border-[var(--line)] px-3.5 py-2.5 min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.08em] text-[var(--muted)]">
+                Persistence Strategy
+              </div>
+              <div className="text-xs font-medium text-[var(--accent-green)] truncate mt-0.5">
+                Cloud Firestore + Offline Cache
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
       <div className="bg-[var(--bg-card)] border border-[var(--line)] rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -402,7 +555,7 @@ export const AdminDatabasePanel: React.FC<AdminDatabasePanelProps> = ({
             <p className="text-xs text-[var(--muted)] mt-1">
               {fr
                 ? 'Suivi en temps réel du stockage, de la bibliothèque média et export de sauvegarde complète.'
-                : 'Live platform storage health, media library capacity, and sanitized archive export.'}
+                : 'Live record counts, media capacity, and instant JSON archive exports.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -410,7 +563,7 @@ export const AdminDatabasePanel: React.FC<AdminDatabasePanelProps> = ({
               type="button"
               disabled={loading}
               onClick={() => void onRefresh()}
-              className="px-3.5 py-2 rounded-xl border border-[var(--line)] bg-transparent text-xs text-[var(--text)] hover:border-[var(--gold)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="min-h-[38px] px-3.5 py-2 rounded-xl border border-[var(--line)] bg-transparent text-xs text-[var(--text)] hover:border-[var(--gold)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>{fr ? 'Actualiser' : 'Refresh Stats'}</span>
@@ -426,7 +579,7 @@ export const AdminDatabasePanel: React.FC<AdminDatabasePanelProps> = ({
                   setExporting(false);
                 }
               }}
-              className="px-4 py-2 rounded-xl bg-[var(--accent-green)] text-[#0a0a0c] font-semibold text-xs border-0 inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90 disabled:opacity-50"
+              className="min-h-[38px] px-4 py-2 rounded-xl bg-[var(--accent-green)] text-[#0a0a0c] font-semibold text-xs border-0 inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90 disabled:opacity-50"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{exporting ? 'Exporting…' : fr ? 'Exporter Sauvegarde' : 'Export Platform Backup'}</span>

@@ -1,0 +1,323 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Explicit database-backed administrator role marker.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "grantedAt"]
+    },
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Member profile, preferences, balances, rewards, and status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numericId": { "type": "number" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "city": { "type": "string", "maxLength": 120 },
+        "preferredLang": { "type": "string", "enum": ["fr", "en", "de", "it", "es", "pt"] },
+        "preferredCurrency": { "type": "string", "enum": ["EUR", "CHF", "USD", "GBP"] },
+        "approved": { "type": "boolean" },
+        "bonusCredited": { "type": "boolean" },
+        "balance": { "type": "number" },
+        "points": { "type": "number" },
+        "merchandise": { "type": "array" },
+        "exclusiveAccess": { "type": "array" },
+        "eventPasses": { "type": "array" },
+        "badges": { "type": "array" },
+        "volunteerCount": { "type": "number" },
+        "volunteerTotalEur": { "type": "number" },
+        "checkInStreak": { "type": "number" },
+        "lastCheckInDate": { "type": "string", "maxLength": 32 },
+        "totalCheckIns": { "type": "number" },
+        "xp": { "type": "number" },
+        "level": { "type": "number" },
+        "memberCode": { "type": "string", "maxLength": 64 },
+        "eliteUnlocked": { "type": "boolean" },
+        "eliteTier": { "type": "string", "maxLength": 64 },
+        "earningMultiplier": { "type": "number" },
+        "personalDailyCap": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "numericId",
+        "name",
+        "email",
+        "approved",
+        "bonusCredited",
+        "balance",
+        "points",
+        "preferredLang",
+        "preferredCurrency",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "User Private Info",
+      "description": "Isolated PII record containing contact details and provider metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "provider": { "type": "string", "maxLength": 40 },
+        "emailVerified": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "ClickerState": {
+      "title": "Clicker State",
+      "description": "Daily interactive rhythm clicker counters and milestones.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clicks": { "type": "number" },
+        "earnedToday": { "type": "number" },
+        "nextReset": { "type": "number" },
+        "unlockedMilestones": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "clicks", "earnedToday", "nextReset", "unlockedMilestones", "updatedAt"]
+    },
+    "LedgerEntry": {
+      "title": "Balance Ledger Entry",
+      "description": "Immutable account transaction record for a member.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "number" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "amount": { "type": "number" },
+        "label": { "type": "string", "maxLength": 200 },
+        "kind": {
+          "type": "string",
+          "enum": ["bonus", "clicker", "booster", "volunteer", "withdrawal", "conversion", "checkin", "adjustment"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "ownerUid", "userEmail", "amount", "label", "kind", "createdAt"]
+    },
+    "PayoutMethod": {
+      "title": "Saved Payout Method",
+      "description": "Masked bank, card, or wallet payout destination owned by a member.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "number" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "kind": { "type": "string", "enum": ["bank", "card", "wallet"] },
+        "label": { "type": "string", "maxLength": 100 },
+        "accountHolder": { "type": "string", "maxLength": 120 },
+        "institution": { "type": "string", "maxLength": 120 },
+        "maskedRef": { "type": "string", "maxLength": 120 },
+        "expiry": { "type": "string", "maxLength": 20 },
+        "brand": { "type": "string", "maxLength": 40 },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "ownerUid", "userEmail", "kind", "label", "accountHolder", "maskedRef", "isDefault", "createdAt"]
+    },
+    "Booking": {
+      "title": "Concert Booking",
+      "description": "Concert reservation request and issued ticket/receipt metadata.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "number" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientEmail": { "type": "string", "maxLength": 200 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 32 },
+        "venue": { "type": "string", "maxLength": 160 },
+        "tier": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "cancelled"] },
+        "priceEur": { "type": "number" },
+        "quantity": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "submitted", "confirmed", "refunded"] },
+        "paymentReference": { "type": "string", "maxLength": 120 },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "ticketCode": { "type": "string", "maxLength": 80 },
+        "receiptNumber": { "type": "string", "maxLength": 80 },
+        "issuedAt": { "type": "string", "maxLength": 64 },
+        "seatSection": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "ownerUid", "clientEmail", "clientName", "date", "venue", "tier", "status", "createdAt", "updatedAt"]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal Request",
+      "description": "Member balance withdrawal request pending Management Desk review.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "number" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "amountEur": { "type": "number" },
+        "method": { "type": "string", "maxLength": 80 },
+        "destination": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "ownerUid", "userEmail", "userName", "amountEur", "method", "destination", "status", "createdAt", "updatedAt"]
+    },
+    "VolunteerApplication": {
+      "title": "Volunteer Application",
+      "description": "Volunteer mission application with rewards and pass code.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "number" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberEmail": { "type": "string", "maxLength": 200 },
+        "memberName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 120 },
+        "planId": { "type": "string", "maxLength": 120 },
+        "planTitle": { "type": "string", "maxLength": 160 },
+        "charityName": { "type": "string", "maxLength": 160 },
+        "availability": { "type": "string", "maxLength": 160 },
+        "contributionEur": { "type": "number" },
+        "skills": { "type": "string", "maxLength": 400 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "completed"] },
+        "adminReply": { "type": "string", "maxLength": 1000 },
+        "rewardEur": { "type": "number" },
+        "rewardPoints": { "type": "number" },
+        "merchReward": { "type": "string", "maxLength": 160 },
+        "accessReward": { "type": "string", "maxLength": 160 },
+        "passReward": { "type": "string", "maxLength": 160 },
+        "accessPassCode": { "type": "string", "maxLength": 80 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "readByAdmin": { "type": "boolean" },
+        "readByUser": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "ownerUid", "memberEmail", "memberName", "planId", "planTitle", "status", "createdAt", "updatedAt"]
+    },
+    "SupportMessage": {
+      "title": "Support Chat Message",
+      "description": "Two-way conversation message between members/guests and the Management Desk.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "number" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "senderEmail": { "type": "string", "maxLength": 200 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["user", "admin", "assistant"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "readByUser": { "type": "boolean" },
+        "readByAdmin": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "ownerUid", "senderEmail", "senderName", "senderRole", "message", "readByUser", "readByAdmin", "createdAt"]
+    },
+    "PublicDoc": {
+      "title": "Public Platform Document",
+      "description": "Publicly readable showcase configuration, CMS copy, gallery, charities, plans, or tour dates.",
+      "type": "object",
+      "properties": {
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "AdminNotification": {
+      "title": "Admin Notification",
+      "description": "Activity alert visible only to Management Desk administrators.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "number" },
+        "kind": { "type": "string", "enum": ["volunteer", "withdrawal", "member", "message", "booking"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 1000 },
+        "senderEmail": { "type": "string", "maxLength": 200 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "channels": { "type": "array" },
+        "readByAdmin": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "kind", "title", "body", "readByAdmin", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted database-backed admin markers."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Member profiles keyed by Firebase Auth UID."
+    },
+    "/users/{uid}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Split-collection private PII per member."
+    },
+    "/users/{uid}/clicker/state": {
+      "schema": { "$ref": "#/entities/ClickerState" },
+      "description": "Daily Stage Clicker progress per member."
+    },
+    "/ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Member financial ledger entries scoped by ownerUid."
+    },
+    "/payoutMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/PayoutMethod" },
+      "description": "Masked payout destinations scoped by ownerUid."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Concert booking records scoped by ownerUid."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/Withdrawal" },
+      "description": "Withdrawal requests scoped by ownerUid."
+    },
+    "/volunteers/{appId}": {
+      "schema": { "$ref": "#/entities/VolunteerApplication" },
+      "description": "Volunteer mission applications."
+    },
+    "/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Member support chat threads."
+    },
+    "/platform/{docId}": {
+      "schema": { "$ref": "#/entities/PublicDoc" },
+      "description": "Public config, CMS copy, and siteMedia documents."
+    },
+    "/gallery/{itemId}": {
+      "schema": { "$ref": "#/entities/PublicDoc" },
+      "description": "3D Gallery archive cards."
+    },
+    "/charities/{charityId}": {
+      "schema": { "$ref": "#/entities/PublicDoc" },
+      "description": "Partner charities showcase."
+    },
+    "/volunteerPlans/{planId}": {
+      "schema": { "$ref": "#/entities/PublicDoc" },
+      "description": "Volunteer mission tiers."
+    },
+    "/tourDates/{tourId}": {
+      "schema": { "$ref": "#/entities/PublicDoc" },
+      "description": "Upcoming tour dates and pricing."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AdminNotification" },
+      "description": "Admin-only platform activity notifications."
+    },
+    "/test/connection": {
+      "schema": { "$ref": "#/entities/PublicDoc" },
+      "description": "Startup connection health marker."
+    }
+  }
+}

@@ -120,6 +120,13 @@ interface ClientDashboardProps {
   onToggleMute: () => void;
   onOpenSupport: () => void;
   onOpenEliteModal?: () => void;
+  onUpdateProfile?: (updates: {
+    name: string;
+    city: string;
+    preferredLang: Lang;
+    preferredCurrency: DisplayCurrency;
+  }) => Promise<void>;
+  onRequestPasswordReset?: (email: string) => Promise<void>;
   onNotify?: (msg: string, tone?: 'success' | 'info' | 'warning') => void;
 }
 
@@ -187,12 +194,26 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   onToggleMute,
   onOpenSupport,
   onOpenEliteModal,
+  onUpdateProfile,
+  onRequestPasswordReset,
   onNotify = () => {},
 }) => {
   const ui = getUI(lang);
   const fr = lang === 'fr';
   const prefersReduced = useReducedMotion();
   const [view, setView] = useState<DashView>('overview');
+  const [profileName, setProfileName] = useState(user.name);
+  const [profileCity, setProfileCity] = useState(user.city || '');
+  const [profileLang, setProfileLang] = useState<Lang>(user.preferredLang || lang);
+  const [profileCurrency, setProfileCurrency] = useState<DisplayCurrency>(user.preferredCurrency || currency);
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  useEffect(() => {
+    setProfileName(user.name);
+    setProfileCity(user.city || '');
+    setProfileLang(user.preferredLang || lang);
+    setProfileCurrency(user.preferredCurrency || currency);
+  }, [user.name, user.city, user.preferredLang, user.preferredCurrency, lang, currency]);
   const [chartRange, setChartRange] = useState<ChartRange>('1D');
   const [searchQuery, setSearchQuery] = useState('');
   const [countdownText, setCountdownText] = useState('');
@@ -2722,6 +2743,130 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Account Settings & Cloud Preferences */}
+            {onUpdateProfile && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!profileName.trim()) return;
+                  setSavingProfile(true);
+                  try {
+                    await onUpdateProfile({
+                      name: profileName.trim(),
+                      city: profileCity.trim(),
+                      preferredLang: profileLang,
+                      preferredCurrency: profileCurrency,
+                    });
+                  } finally {
+                    setSavingProfile(false);
+                  }
+                }}
+                className="bg-[var(--bg-card)] border border-[var(--line)] rounded-2xl p-5 sm:p-6 space-y-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-serif-display text-xl sm:text-2xl text-[var(--text)]">
+                      {fr ? 'Paramètres du Compte' : 'Account Settings'}
+                    </h3>
+                    <p className="text-xs text-[var(--muted)] mt-1">
+                      {fr
+                        ? 'Vos informations et préférences sont enregistrées en continu sur tous vos appareils.'
+                        : 'Your profile details and preferences stay synced across every device.'}
+                    </p>
+                  </div>
+                  <div className="text-[11px] font-mono-num text-[var(--muted)]">
+                    {user.email}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.06em] text-[var(--muted)] mb-1">
+                      {fr ? 'Nom complet' : 'Full Name'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={profileName}
+                      onChange={(e) => setProfileName(e.target.value)}
+                      className="w-full min-h-[42px] px-3.5 py-2 bg-[var(--bg-alt)] border border-[var(--line)] rounded-xl text-sm text-[var(--text)] focus:outline-none focus:border-[var(--gold)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.06em] text-[var(--muted)] mb-1">
+                      {fr ? 'Ville' : 'City'}
+                    </label>
+                    <input
+                      type="text"
+                      value={profileCity}
+                      onChange={(e) => setProfileCity(e.target.value)}
+                      placeholder="Paris / Bern"
+                      className="w-full min-h-[42px] px-3.5 py-2 bg-[var(--bg-alt)] border border-[var(--line)] rounded-xl text-sm text-[var(--text)] focus:outline-none focus:border-[var(--gold)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.06em] text-[var(--muted)] mb-1">
+                      {fr ? 'Langue' : 'Language'}
+                    </label>
+                    <select
+                      value={profileLang}
+                      onChange={(e) => setProfileLang(e.target.value as Lang)}
+                      className="w-full min-h-[42px] px-3.5 py-2 bg-[var(--bg-alt)] border border-[var(--line)] rounded-xl text-sm text-[var(--text)] focus:outline-none focus:border-[var(--gold)]"
+                    >
+                      <option value="en">English</option>
+                      <option value="fr">Français</option>
+                      <option value="de">Deutsch</option>
+                      <option value="it">Italiano</option>
+                      <option value="es">Español</option>
+                      <option value="pt">Português</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.06em] text-[var(--muted)] mb-1">
+                      {fr ? 'Devise' : 'Currency'}
+                    </label>
+                    <select
+                      value={profileCurrency}
+                      onChange={(e) => setProfileCurrency(e.target.value as DisplayCurrency)}
+                      className="w-full min-h-[42px] px-3.5 py-2 bg-[var(--bg-alt)] border border-[var(--line)] rounded-xl text-sm text-[var(--text)] focus:outline-none focus:border-[var(--gold)]"
+                    >
+                      <option value="EUR">EUR (€)</option>
+                      <option value="CHF">CHF</option>
+                      <option value="USD">USD ($)</option>
+                      <option value="GBP">GBP (£)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  {onRequestPasswordReset ? (
+                    <button
+                      type="button"
+                      onClick={() => void onRequestPasswordReset(user.email)}
+                      className="min-h-[40px] px-4 py-2 rounded-xl border border-[var(--line)] bg-transparent text-xs text-[var(--muted)] hover:text-[var(--gold)] hover:border-[var(--gold)]/50 cursor-pointer"
+                    >
+                      {fr ? 'Envoyer un lien de réinitialisation' : 'Send Password Reset Email'}
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="min-h-[40px] px-5 py-2 rounded-xl bg-[var(--gold)] text-[#0a0a0c] text-xs font-semibold border-0 cursor-pointer hover:opacity-90 disabled:opacity-50"
+                  >
+                    {savingProfile
+                      ? fr
+                        ? 'Enregistrement…'
+                        : 'Saving…'
+                      : fr
+                        ? 'Enregistrer mes préférences'
+                        : 'Save Account Settings'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         )}
       </main>

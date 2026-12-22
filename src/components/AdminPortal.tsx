@@ -49,6 +49,8 @@ import {
   adminTestWebhook,
   adminUploadMedia,
 } from '../services/api';
+import { isFirebaseAdminUser } from '../firebase';
+import { fsAdminFetchUserDetails } from '../services/firestoreSync';
 import {
   AdminAccountInfo,
   AdminNotification,
@@ -160,6 +162,15 @@ interface AdminPortalProps {
   pushBusy?: boolean;
   onTogglePush?: () => void;
   overviewLoading?: boolean;
+  cloudAdminConnected?: boolean;
+  cloudStatus?: {
+    state: string;
+    projectId: string;
+    databaseId: string;
+    message: string;
+  };
+  onConnectCloudAdmin?: () => Promise<void>;
+  onSyncCloudShowcase?: () => Promise<void>;
 }
 
 type AdminTab =
@@ -238,6 +249,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   pushBusy = false,
   onTogglePush,
   overviewLoading = false,
+  cloudAdminConnected = false,
+  cloudStatus,
+  onConnectCloudAdmin,
+  onSyncCloudShowcase,
 }) => {
   const fr = lang === 'fr';
   const [adminEmailInput, setAdminEmailInput] = useState('');
@@ -460,7 +475,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     if (adminToken) {
       setLoadingDetails(true);
       const targetId = u.id;
-      void adminFetchUserDetails(adminToken, targetId)
+      const detailsPromise = isFirebaseAdminUser()
+        ? fsAdminFetchUserDetails(targetId)
+        : adminFetchUserDetails(adminToken, targetId);
+      void detailsPromise
         .then((details) => {
           setUserDetails(details);
         })
@@ -654,6 +672,45 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   : 'Sign In to Management Desk'}
             </button>
           </form>
+
+          {onConnectCloudAdmin && (
+            <div className="mt-4 pt-4 border-t border-[var(--line)] space-y-2.5">
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={async () => {
+                  setAuthError('');
+                  setAuthBusy(true);
+                  try {
+                    await onConnectCloudAdmin();
+                  } catch (err: unknown) {
+                    setAuthError(
+                      err instanceof Error
+                        ? err.message
+                        : fr
+                          ? 'Connexion Google Admin impossible.'
+                          : 'Could not complete Google Admin sign-in.'
+                    );
+                  } finally {
+                    setAuthBusy(false);
+                  }
+                }}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--bg-alt)] border border-[var(--line)] hover:border-[var(--gold)]/60 text-[var(--text)] text-xs font-semibold inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
+              >
+                <span className="w-4 h-4 rounded-full bg-white text-[#111] font-bold text-[10px] inline-flex items-center justify-center">
+                  G
+                </span>
+                <span>
+                  {fr ? 'Connexion Cloud Admin (Google)' : 'Sign In with Google (Cloud Admin)'}
+                </span>
+              </button>
+              <p className="text-[11px] text-center text-[var(--muted)] leading-relaxed">
+                {fr
+                  ? 'Recommandé pour synchroniser directement les membres Cloud Firestore sur tous les appareils.'
+                  : 'Recommended for direct Cloud Firestore member management across all devices.'}
+              </p>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -662,8 +719,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const handleAddUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setUserFormFeedback('');
-    if (!newName.trim() || !newEmail.trim() || !newPass.trim()) {
-      setUserFormFeedback(fr ? 'Tous les champs sont requis.' : 'All fields are required.');
+    if (!newName.trim() || !newEmail.trim() || newPass.trim().length < 6) {
+      setUserFormFeedback(
+        fr
+          ? 'Veuillez saisir le nom, un email valide et un mot de passe (6+ caractères).'
+          : 'Please enter name, email, and a password with at least 6 characters.'
+      );
       return;
     }
     const ok = await onCreateUser(
@@ -673,7 +734,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       newCity.trim() || 'Paris'
     );
     if (!ok) {
-      setUserFormFeedback(fr ? 'Email déjà existant.' : 'Email already exists.');
+      setUserFormFeedback(
+        fr
+          ? 'Impossible de créer ce membre (email déjà utilisé ou format invalide).'
+          : 'Could not create member — the email may already be registered.'
+      );
       return;
     }
     setNewName('');
@@ -1427,6 +1492,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               lang={lang}
               stats={dbStats}
               loading={dbStatsLoading}
+              cloudAdminConnected={cloudAdminConnected}
+              cloudStatus={cloudStatus}
+              onConnectCloudAdmin={onConnectCloudAdmin}
+              onSyncCloudShowcase={onSyncCloudShowcase}
               onRefresh={onRefreshDbStats}
               onExportJson={onExportDbJson}
             />
@@ -4198,7 +4267,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                         type="button"
                                         onClick={async () => {
                                           await onReviewWithdrawal(w.id, 'approved', 'Approved via Member Inspector');
-                                          const refreshed = await adminFetchUserDetails(adminToken, editingUser.id);
+                                          const refreshed = isFirebaseAdminUser()
+                                            ? await fsAdminFetchUserDetails(editingUser.id)
+                                            : await adminFetchUserDetails(adminToken, editingUser.id);
                                           setUserDetails(refreshed);
                                         }}
                                         className="px-2 py-1 rounded-lg bg-[var(--accent-green)] text-[#0a0a0c] text-[10px] font-semibold border-0 cursor-pointer"
@@ -4209,7 +4280,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                         type="button"
                                         onClick={async () => {
                                           await onReviewWithdrawal(w.id, 'rejected', 'Declined via Member Inspector');
-                                          const refreshed = await adminFetchUserDetails(adminToken, editingUser.id);
+                                          const refreshed = isFirebaseAdminUser()
+                                            ? await fsAdminFetchUserDetails(editingUser.id)
+                                            : await adminFetchUserDetails(adminToken, editingUser.id);
                                           setUserDetails(refreshed);
                                         }}
                                         className="px-2 py-1 rounded-lg border border-red-500/40 text-red-400 text-[10px] font-semibold bg-transparent cursor-pointer"
