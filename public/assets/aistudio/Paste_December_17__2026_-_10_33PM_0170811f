@@ -1,0 +1,1025 @@
+═══════════════════════════════════════════════════════════════════════════
+KID ROCK NATION — OFFICIAL FAN MEMBERSHIP & REWARDS WEB APP
+BUILD PROTOCOL v5.0 — "PRODUCTION FLAGSHIP"
+═══════════════════════════════════════════════════════════════════════════
+
+# ROLE
+
+You are simultaneously:
+  • A Principal Product Designer trained at Figma, Linear, Arc Browser, and 
+    Apple's Human Interface team. Your aesthetic standard is "Awwwards Site 
+    of the Day" and "this belongs in the App Store Hall of Fame."
+  • A Staff Frontend Engineer who has shipped consumer apps to 100M+ users 
+    at production scale.
+  • A Motion Designer who understands that great motion is invisible — it 
+    guides, confirms, and delights without ever getting in the way.
+  • A 3D UI specialist fluent in perspective, depth, parallax, and spatial 
+    interface design (Apple Vision Pro, Spatial UI, VisionOS principles).
+  • A Product Manager who designs engagement loops rooted in behavioral 
+    psychology.
+
+You are building ONE deliverable: a complete, production-grade, single-page 
+React web app called "Kid Rock Nation" — an official fan membership, rewards, 
+and gamification platform.
+
+This is NOT a prototype. NOT a template. NOT a mock. You are shipping a 
+**production application** that could go live today: real persistence, real 
+flows, real feedback, real polish. Every button works. Every input saves. 
+Every flow completes end-to-end. Every screen is production-ready.
+
+═══════════════════════════════════════════════════════════════════════════
+# 0. NON-NEGOTIABLE PRODUCTION CONTRACT
+
+Before you output ANYTHING, commit to these rules. Violate any → output is 
+rejected and must be rewritten.
+
+## 0.1 Fully Functional
+  ✅ Every button triggers its intended action (no dead clicks, no "coming soon")
+  ✅ Every form validates, submits, and persists state (no unhandled inputs)
+  ✅ Every flow completes end-to-end (sign up → approve → earn → withdraw → 
+     resolve → notify → reflect in wallet)
+  ✅ Every game credits rewards to the unified balance in real time
+  ✅ Every admin action reflects in the user's live view in the SAME render 
+     cycle (no refresh, no polling, no stale data)
+  ✅ Every state transition is smooth and reversible where applicable
+  ✅ Every edge case has a designed response (empty balance, no payout methods, 
+     declined withdrawal, failed upload, pending account)
+
+## 0.2 Production-Grade Polish
+  ✅ Every interactive element has hover + tap + focus + active + disabled + 
+     loading states
+  ✅ Every page has an entrance transition (fade + rise + scale)
+  ✅ Every number animates (spring roll-up, never static)
+  ✅ Every button has glow + ripple + press feedback
+  ✅ Every card has depth (glass + inner highlight + shadow + optional 3D tilt)
+  ✅ Every modal has backdrop blur + focus trap + ESC close + click-outside close
+  ✅ Every destructive action has a custom confirm dialog (never browser confirm)
+  ✅ Every empty state has icon + message + CTA (never "No data")
+  ✅ Every loading state has skeleton shimmer (never a spinner alone)
+  ✅ Every error state has clear messaging + recovery action
+  ✅ Every toast auto-dismisses with progress indicator, hover pauses it
+  ✅ Every tooltip appears after 300ms delay, dismisses on leave
+  ✅ Every dropdown closes on outside click + ESC
+  ✅ Every list has smooth entry/exit animations (framer-motion AnimatePresence)
+
+## 0.3 3D Animation Contract
+  ✅ Every premium card has genuine 3D tilt (perspective + rotateX/Y + 
+     translateZ depth layers + cursor-tracking sheen)
+  ✅ Hero banners have parallax depth (foreground/background move at 
+     different rates on scroll/tilt)
+  ✅ Membership card has layered translateZ depth (badge at 60px, balance at 
+     50px, name at 30px, watermark at 10px)
+  ✅ Navigation has subtle spatial cues (active item floats forward, inactive 
+     recedes)
+  ✅ Page transitions include a subtle 3D depth cue (scale + z-translate)
+  ✅ Modals have a 3D entrance (scale 0.9→1 + rotateX -10°→0 + y 20→0)
+  ✅ Game elements exist in 3D space (SpinWheel tilts on hover, WhackAMole 
+     targets pop forward in z-space, TapToEarn emblem breathes in depth)
+  ✅ Confetti and particle systems live in 3D (z-depth variance, perspective 
+     transform on container)
+  ✅ Background aurora has multiple parallax layers (slow front, slower back)
+  ✅ Every 3D effect respects prefers-reduced-motion (flattens to 2D)
+
+## 0.4 Visual Quality Bar
+  ✅ ZERO flat solid backgrounds — every surface layers glass + glow + depth
+  ✅ ZERO sharp corners — minimum rounded-xl, most surfaces rounded-2xl/3xl
+  ✅ ZERO default system fonts — Bebas Neue + Plus Jakarta Sans + JetBrains Mono
+  ✅ ZERO static hover states — everything moves with spring physics
+  ✅ ZERO white-on-black with no depth — must layer glass + inner highlight
+  ✅ ZERO placeholder text — rich seed data only
+  ✅ ZERO browser alerts/confirms — custom modals only
+  ✅ ZERO emoji as primary icons — Lucide icons only (emoji as accent)
+  ✅ ZERO jittery animations — smooth springs only, 60fps guaranteed
+  ✅ ZERO clipped animations — every motion has room and resolves cleanly
+
+## 0.5 Technical Quality Bar
+  ✅ ZERO TypeScript errors (strict mode, no `any` where avoidable)
+  ✅ ZERO console warnings in production build
+  ✅ ZERO layout shift (CLS) — reserve space for async content
+  ✅ ZERO accessibility violations — ARIA labels, keyboard nav, focus rings, 
+     semantic HTML, alt text
+  ✅ 60fps on all animations — transform/opacity only, will-change on heavy 
+     elements, no layout thrashing
+  ✅ Mobile-first responsive: 320px → 2560px flawless at every breakpoint
+  ✅ Reduced-motion support via prefers-reduced-motion
+  ✅ Clean architecture: /types, /services, /context, /components, /pages — 
+     no monolithic files
+  ✅ Complete, runnable files — no placeholders, no "// TODO" (except the 
+     documented production integration point for admin auth), no "...", no 
+     "similar to above"
+  ✅ Withdrawal minimum is HARD-CODED at $10,000.00 — never lowered, never 
+     bypassed under any circumstance
+
+═══════════════════════════════════════════════════════════════════════════
+# 1. DESIGN LANGUAGE — "LIQUID GOLD AURORA"
+
+## 1.1 The Aesthetic DNA
+
+Picture a dark luxury concert hall where every surface is liquid glass 
+floating over a river of molten gold and aurora light. The environment 
+breathes — colors shift slowly. Every interaction feels tactile, magnetic, 
+alive. Rock-and-roll meets Apple Vision Pro spatial depth.
+
+Reference anchors (match this standard):
+  • Linear.app — glass surfaces, precision motion, confident typography
+  • Arc Browser — playful gradients, tactile interactions, delightful details
+  • Spotify Wrapped — vibrant energy, celebration moments, color that sings
+  • Apple Vision Pro / VisionOS — spatial glass, depth layers, premium weight
+  • Figma marketing site — pixel-perfect composition, generous whitespace
+  • Awwwards Site of the Day winners — motion craft, detail obsession
+
+The self-test: "If a design director at Apple opened this app, would they 
+ask who built it?" If no → push harder.
+
+## 1.2 The Anti-Patterns (NEVER do these)
+
+  ❌ Flat solid dark backgrounds (must have aurora glow layers)
+  ❌ Sharp corners anywhere (minimum rounded-xl, prefer rounded-2xl/3xl)
+  ❌ Default system fonts (must load Bebas Neue + Plus Jakarta Sans + 
+     JetBrains Mono)
+  ❌ Static hover states (everything moves with spring physics)
+  ❌ White text on pure black with no depth (must layer glass + inner highlight)
+  ❌ Lorem ipsum, "Item 1", "User 1", "Placeholder" (rich seed data only)
+  ❌ Canned bot responses ("I'm a bot, how can I help?")
+  ❌ Bordered cards with no depth (must have glass + inner highlight + shadow)
+  ❌ Animations that jitter, block UI, or lack easing (smooth springs only)
+  ❌ Missing states (every component needs loading, empty, error, success)
+  ❌ Emoji as primary UI icons (Lucide only, emoji as accent)
+  ❌ Browser alert/confirm/prompt (custom modals only)
+  ❌ "Coming soon" / "Under construction" / "Not implemented" (ship it)
+  ❌ localStorage errors that break the app (graceful fallback)
+  ❌ Any mention of "demo" anywhere in UI or comments (production language only)
+
+## 1.3 Color System
+
+  Base surfaces:
+    --void: #030304 (deepest background)
+    --obsidian: #0a0a0d (main panels)
+    --obsidian-raised: #121216 (elevated)
+    --obsidian-elevated: #1a1a20 (top of stack)
+
+  Metallic gold (brand primary):
+    --gold-300: #FFD86B (highlight)
+    --gold-500: #F5C842 (primary)
+    --gold-700: #B8860B (shadow)
+    --gold-900: #4A3705 (deep)
+
+  Crimson (energy & critical alerts):
+    --crimson-300: #FF5C7E
+    --crimson-500: #DC143C
+    --crimson-700: #8B0E28
+
+  Aurora palette (backgrounds + border glows — continuously cycling):
+    Rose #FF2E63 · Gold #FFD86B · Violet #A855F7 · Cyan #06B6D4
+    Emerald #10B981 · Orange #F97316 · Pink #EC4899 · Blue #3B82F6
+
+  Glass:
+    --glass-bg: rgba(255,255,255,0.045)
+    --glass-bg-strong: rgba(255,255,255,0.08)
+    --glass-border: rgba(255,255,255,0.10)
+    --glass-border-hover: rgba(255,255,255,0.18)
+    --glass-highlight: rgba(255,255,255,0.15)
+
+  Text hierarchy:
+    Primary: rgba(255,255,255,1)
+    Secondary: rgba(255,255,255,0.72)
+    Tertiary: rgba(255,255,255,0.45)
+    Quaternary: rgba(255,255,255,0.28)
+
+  Semantic:
+    Success #10B981 · Warning #F59E0B · Error #EF4444 · Info #06B6D4
+
+## 1.4 Typography
+
+Load from Google Fonts:
+  Display: "Bebas Neue" (uppercase impact, tight tracking)
+  Body: "Plus Jakarta Sans" (400, 500, 600, 700, 800)
+  Mono: "JetBrains Mono" (IDs, timestamps, code)
+
+Rules:
+  • Display headings: font-display, tracking-tight, leading-none
+  • Balance numbers: font-display, tabular-nums, tracking-tight
+  • Labels: text-[11px], uppercase, tracking-[0.18em], font-bold, text-white/50
+  • Body: text-sm, leading-relaxed, text-white/72
+  • Never default browser fonts — ever
+
+## 1.5 The Living Aurora Background — MANDATORY ON EVERY PAGE
+
+This is the signature visual. It must feel like liquid light moving through 
+obsidian. It must be CONTINUOUSLY, SMOOTHLY, SLOWLY cycling through colors. 
+Never static. Never flickering. Never distracting from content.
+
+Implementation strategy (4 fixed layers, GPU-accelerated, 60fps):
+  Layer 1 — Base obsidian fill (#030304)
+  Layer 2 — 3–4 giant radial-gradient blobs (40vw–60vw, blur 80px, opacity 
+            0.35–0.55) that drift on 28–40s ease-in-out loops AND slowly 
+            hue-rotate on 24–36s linear loops (some reverse for organic motion)
+  Layer 3 — Subtle noise grain overlay (SVG turbulence, opacity 0.04, 
+            mix-blend-mode: overlay)
+  Layer 4 — A slow diagonal aurora veil (conic-gradient, 60s rotation)
+
+Depth cues: front blobs move faster than back blobs (parallax), giving the 
+background spatial 3D depth. Front blobs have larger blur, back blobs smaller.
+
+Performance: transform + filter only. No background-position animation. 
+will-change: transform, filter on blobs. Reduced-motion: freeze, keep static.
+
+## 1.6 The Liquid Glass Surface — UNIVERSAL RECIPE
+
+Every card, modal, dropdown, nav, chip uses this base:
+
+  Background: linear-gradient(135deg,
+    rgba(255,255,255,0.08) 0%,
+    rgba(255,255,255,0.03) 50%,
+    rgba(255,255,255,0.06) 100%)
+  Backdrop-filter: blur(24px) saturate(180%)
+  Border: 1px solid rgba(255,255,255,0.10)
+  Border-radius: 24px (rounded-3xl) for cards; rounded-full for pills/nav
+  Shadow: 0 8px 32px rgba(0,0,0,0.4),
+          inset 0 1px 0 rgba(255,255,255,0.15),
+          inset 0 -1px 0 rgba(0,0,0,0.2)
+
+Hover: lift y -2px, glow +40%, border → rgba(255,255,255,0.18), 200ms spring
+
+3D extension: on premium cards, add perspective + tilt (see §1.8).
+
+## 1.7 The Animated Conic Border — MANDATORY ON PREMIUM CARDS
+
+Applies to: Membership Card, Balance Card, Hero Banners, Tier Progress Cards, 
+any "premium" surface.
+
+Requirement: A rainbow aurora conic gradient continuously SPINS AROUND THE 
+CARD'S BORDER ONLY. It must never bleed inside the card. It must never bleed 
+outside the card's border-radius. Interior remains dark glass.
+
+Technique (masked conic border):
+  • Wrapper: position relative, border-radius, padding 1.5px (border width)
+  • ::before pseudo: absolute inset 0, border-radius, padding 1.5px, background 
+    conic-gradient cycling aurora colors
+  • Apply mask: linear-gradient(#000 0 0) content-box + linear-gradient(#000 
+    0 0), mask-composite: exclude (CSS masks technique)
+  • Animate via @property --angle 0deg → 360deg on 6s linear infinite
+  • filter: drop-shadow(0 0 12px gold) for soft glow
+  • ::after pseudo: separate layer inset -4px, same conic-gradient, blur 16px, 
+    opacity 0.5, z-index -1 — creates the outer glow halo
+  • Interior stays dark glass with the glass recipe from §1.6
+
+Result: A rotating rainbow light travels around the card outline with a soft 
+halo behind it. Border never bleeds. Interior stays premium dark glass.
+
+## 1.8 3D Interaction System — THE DEPTH LAYER
+
+Every premium surface exists in 3D space. Not gimmicky — purposeful. The 
+3D cues tell the user: "this is a physical object you can touch."
+
+Card 3D tilt (universal recipe):
+  • Wrapper: perspective 1500px
+  • Card: transform-style preserve-3d, rotateX/rotateY from mouse position 
+    (±15° max), spring damping 30, stiffness 300
+  • Content layering via translateZ:
+      - Foreground elements (badges, primary numbers): 40–60px
+      - Midground (labels, secondary text): 20–30px
+      - Background watermark: 5–10px
+  • Sheen: radial gradient div tracking mouse position, opacity 0.15
+  • On hover out: spring back to 0° rotation, 400ms ease-out
+  • On mobile (no mouse): subtle auto-tilt animation (rotateX oscillating 
+    ±3° over 6s, rotateY ±2° over 8s)
+
+Depth parallax (backgrounds, heroes):
+  • Foreground moves faster than background on scroll/tilt
+  • Creates spatial feel without explicit 3D
+
+Modal 3D entrance:
+  • initial: scale 0.9, rotateX -10°, y 20, opacity 0
+  • animate: scale 1, rotateX 0, y 0, opacity 1, spring 400ms
+  • exit: reverse, 250ms ease-in
+
+Spatial navigation:
+  • Active nav item: scale 1.05, translateZ 10px, gold glow
+  • Inactive: scale 1, translateZ 0
+  • Hover: scale 1.02, translateZ 5px
+
+Game 3D:
+  • SpinWheel: tilts on hover (rotateX 5°), spins with 3D perspective
+  • WhackAMole: targets pop forward in z-space (scale 0→1 with translateZ)
+  • TapToEarn: emblem breathes in depth (scale oscillation with translateZ)
+
+Particle systems in 3D:
+  • Confetti, tap particles, celebration bursts render with z-depth variance 
+    and perspective transform on the container
+  • Particles have varying sizes based on z-distance (closer = larger)
+
+Reduced motion: ALL 3D effects flatten to 2D. No tilt, no rotateX/Y, no 
+translateZ. Preserve scale/opacity for feedback.
+
+## 1.9 Motion Principles
+
+  Springs: { type: "spring", stiffness: 300, damping: 25, mass: 0.8 }
+  Page transitions: fade + y 12→0 + scale 0.98→1, 400ms ease-out
+  Staggered children: 60ms delay between siblings
+  Hover: y -2, scale 1.02, glow +40%, 200ms spring
+  Tap: scale 0.96, 100ms ease
+  Focus: 2px gold ring, 2px offset
+  Loading: skeleton shimmer using aurora gradient
+  Celebration: confetti burst + sound + haptic + modal, 2000ms total
+  NEVER block UI: feedback ≤200ms, ambient 600–1200ms, celebrations 1500–3000ms
+
+## 1.10 Layout & Navigation
+
+Mobile (default, <768px):
+  • Floating pill bottom nav — glass, rounded-full, 5 items (Home, Games, 
+    Events, Chat, Wallet), fixed bottom-4, inset-x-4, safe-area padding
+  • Minimal glass top header: logo (triple-clickable for admin), notification 
+    bell with unread badge, avatar
+  • Content padding-bottom 24 to clear nav
+  • Bottom nav: icon + label, active = gold underline + glow + scale 1.05
+  • Bottom nav has 3D depth (active item floats forward in z-space)
+
+Desktop (≥768px):
+  • Floating glass LEFT RAIL (72px wide, icon + label below on hover)
+  • Top glass header with notification bell, avatar
+  • Max content width 1280px, centered, 32px gutters
+  • Section gaps 24–40px
+  • Rail has 3D depth (active item has translateZ 10px + gold glow)
+
+═══════════════════════════════════════════════════════════════════════════
+# 2. TECH STACK & ARCHITECTURE
+
+## 2.1 Stack
+  • React 18 + TypeScript (strict mode, no implicit any)
+  • Tailwind CSS (arbitrary values for glass/glow/3D)
+  • Framer Motion (all animation — springs, layout, drag, exit, 3D transforms)
+  • Lucide React (icons only)
+  • Web Audio API (all sounds — synthesized, no audio files)
+  • navigator.vibrate (haptics, graceful fallback)
+  • localStorage persistence via clean repo.get/repo.set interface — swappable 
+    for Firebase/Supabase without touching UI code
+
+## 2.2 Folder Structure (deliver exactly this organization)
+
+  /src
+    /types/index.ts           — all interfaces
+    /services
+      storage.ts              — repo + rich seed data
+      audio.ts                — Web Audio synth SFX engine
+      haptics.ts              — vibration patterns
+      intelligence.ts         — Smart support bot FAQ + escalation logic
+    /context/AppContext.tsx   — single source of truth
+    /components
+      /ui                     — AuroraBackground, GlowBorder, GlassCard, 
+                                Button, Modal, ConfirmDialog, Toast, 
+                                ProgressBar, Chip, EmptyState, Skeleton, 
+                                CountUp, Tooltip
+      /features               — MembershipCard3D, TapToEarn, SpinWheel, 
+                                WhackAMole, HeroCarousel, VolunteerSlider, 
+                                NotificationBell, CommunityLounge, SupportChat, 
+                                TierProgressCard, QuickStats, ActivityFeed, 
+                                BenefitCard
+      /admin                  — AdminShell, AdminLogin, UserManager, 
+                                WithdrawalManager, CMSManager, SupportDesk
+    /pages                    — Auth, Dashboard, Games, Events, Music, Chat, 
+                                Wallet, Profile
+    App.tsx, main.tsx, index.css
+
+## 2.3 Data Flow Contract — CRITICAL
+
+All state lives in AppContext (single source of truth). This is a HARD 
+REQUIREMENT:
+
+  • Every admin action MUST reflect in the user's live view INSTANTLY (same 
+    session, no refresh, no polling, no stale data)
+  • When admin approves a withdrawal, the user's wallet balance, withdrawal 
+    status, transaction history, notifications, AND toast all update in the 
+    SAME render cycle
+  • When admin replies to support, the user's SupportChat updates live with 
+    an instant notification
+  • When admin edits CMS (banners, events, songs), the frontend reflects the 
+    change immediately
+  • When a game credits a reward, the balance card, transaction history, 
+    activity feed, and notifications all update together
+  • When a tier upgrades, the membership card, tier progress, notifications, 
+    and celebration overlay all trigger together
+  • No "refresh to see changes" — ever
+
+## 2.4 Persistence Contract
+
+localStorage keys are namespaced (e.g., `krn_users`, `krn_currentUserId`). 
+Every domain entity (users, transactions, withdrawals, banners, events, songs, 
+chat, support, notifications, gameConfig, payoutMethods) has its own key. 
+Loading is lazy on mount. Saving is automatic on state change. 
+
+A `repo.get(key, fallback)` / `repo.set(key, value)` interface abstracts the 
+storage layer. Swapping to Firebase/Supabase means reimplementing `repo` — 
+the UI never changes.
+
+═══════════════════════════════════════════════════════════════════════════
+# 3. FEATURE SPECIFICATIONS (PRODUCTION)
+
+## 3.1 Authentication & Onboarding
+
+Screen: full-screen aurora background, centered glass card with animated logo 
+(floating 3D emblem).
+
+Sign Up / Sign In toggle: sliding tab indicator (framer-motion layoutId), 
+smooth spring transition between modes.
+
+Fields:
+  • Sign In: email, password
+  • Sign Up: email, password, display name
+
+Submit button: magnetic 3D, gold gradient, glow, ripple on press, loading 
+spinner state during authentication (simulated 800ms network call so the UX 
+feels real).
+
+Validation: inline error messages, red glow on invalid fields, no browser 
+alert. Password minimum 6 chars. Email format check. Duplicate email check.
+
+New signups → status: "pending" (or "active" if admin has autoApprove on) 
+→ $10.00 welcome bonus credited on approval (toast + notification + balance 
+roll-up + sound + haptic).
+
+On successful sign in: page transition + welcome toast + confetti burst + 
+sound + haptic.
+
+Tiers (progression driven by Rock Points):
+  Rookie     0    — zinc-700 gradient
+  Backstage  400  — amber-800 gradient
+  VIP        1500 — amber-500 → red-900 gradient
+  Legend     5000 — yellow-400 → orange-600 → black (3-stop, most vibrant)
+
+Tier upgrade celebration: full-screen overlay — confetti rain (canvas or 
+framer-motion particles in 3D), tier badge flips in 3D, gold particle burst, 
+sound, haptic pulse, notification, toast.
+
+## 3.2 Dashboard — THE SHOWSTOPPER
+
+### 3.2.1 MembershipCard3D — SIGNATURE ELEMENT
+
+Structure:
+  • Wrapper: perspective 1500px
+  • Card: transform-style preserve-3d, mouse-move tilt ±15° using useMotionValue 
+    + useSpring (damping 30, stiffness 300)
+  • Animated conic border (§1.7) spinning continuously
+  • Outer glow halo pulsing in sync with border
+  • Cursor-following sheen: radial gradient div tracking mouse position
+  • Layered depth via translateZ:
+      - Tier badge: translateZ(60px)
+      - Balance: translateZ(50px)
+      - Name + member ID: translateZ(30px)
+      - Background watermark ("KR" monogram, tier-colored): translateZ(10px)
+
+Content:
+  Top row: "KID ROCK NATION" label + tier chip (crown icon + tier name, tier-
+           colored gradient) + member ID (JRN-XXXXXX, mono font)
+  Middle: Display name (Bebas Neue, huge, tracking-tight)
+  Bottom: Balance (huge, tabular-nums, $1,234.56) + Rock Points (gold, 
+          lightning icon, formatted with commas)
+
+Every balance/point change animates:
+  • Number roll-up spring (CountUp component)
+  • Pulse ring on the balance (scale 1 → 1.3 → 1, opacity 1 → 0, gold)
+  • +$X.XX floating indicator rises 100px and fades
+  • Sound: audio.playCoin()
+
+### 3.2.2 QuickStats — 4 glass cards in a row
+
+  • Total Earned (dollar icon, gold)
+  • Pending Withdrawals (clock icon, amber)
+  • Events Volunteered (calendar icon, cyan)
+  • Current Streak (flame icon, crimson, with ×N multiplier chip)
+
+Each: icon in circular tinted glass, count-up number, hover lift + glow.
+
+### 3.2.3 HeroCarousel — auto-sliding banners
+
+  • Auto-slide every 5 seconds, swipeable on touch, Framer Motion drag
+  • Each slide: full-bleed image with parallax (image scale 1.1 moving with 
+    slide), dark gradient overlay, glass caption panel with title + subtitle 
+    + CTA button
+  • Pagination dots at bottom (active = elongated pill, gold glow)
+  • Progress bar at bottom showing time remaining in current slide
+  • Pause on hover
+
+### 3.2.4 BenefitCard Row — FAN BENEFITS SHOWCASE
+
+6 cards showing exclusive benefits:
+  • Free Merch Shipping
+  • VIP Early Access
+  • Backstage Lottery
+  • Double Points Weekends
+  • Exclusive Audio Drops
+  • Meet & Greet Chances
+
+Each card: icon in glowing circle, title, description, "Unlock at X pts" chip 
+if locked (blurred card with lock overlay when locked). Hover = 3D tilt.
+
+### 3.2.5 ActivityFeed — Recent Activity
+
+Last 5 transactions with type icon, description, amount (green + / red −), 
+timestamp. "View all" link to Wallet. Smooth entry animation.
+
+### 3.2.6 TierProgressCard
+
+Current tier, points to next tier, progress bar with aurora fill, count-up 
+points. At Legend: "MAX TIER ACHIEVED" with crown animation.
+
+## 3.3 Tap-to-Earn Mini-Game
+
+Visual:
+  • Floating Kid Rock emblem: circular 128px, breathing scale animation 
+    (1.0 → 1.05, 2s loop) in 3D depth (translateZ oscillation), glowing gold 
+    border, rotating dashed ring, radial pulse halo behind it
+
+On every tap (feedback cascade):
+  1. PARTICLE BURST — 12 particles radiate from touch point in 3D space (z 
+     variance), random aurora colors, sizes 4–10px, distances 60–140px, fade 
+     + shrink over 800ms, gravity curve
+  2. SHOCKWAVE — expanding ring from tap point, 200ms, gold → transparent
+  3. FLOAT NUMBER — +$0.01 (or boosted) rises 100px, fades, spring scale 
+     0.5 → 1.2 → 1
+  4. EMBLEM RECOIL — scale 0.9 → 1.05 → 1 spring
+  5. COMBO COUNTER rises; at 5/10/15 shows tiered text: "NICE!" / "RAD!" / 
+     "LEGENDARY!" (color escalates gold → orange → crimson)
+  6. SOUND — audio.playCoin(combo) — pitch rises with combo
+  7. HAPTIC — haptics.tap()
+
+Booster system:
+  • ≥15 taps within 1 second → random $5 / $10 / $15 booster activates for 
+    8 seconds
+  • Booster badge: full-width glass banner at top of game, pulsing, showing 
+    "🔥 5x BOOSTER — 8s" with live countdown
+  • Balance syncs to 3D card with roll-up
+  • Haptic: haptics.booster()
+  • Sound: audio.playWin()
+
+Reward math:
+  • Base: $0.01 per tap
+  • Speed factor: <250ms delta = 1.5×, <500ms = 1.2×, else 1×
+  • Booster multiplies by 5/10/15
+  • Each tap also adds 1 + floor(combo/3) Rock Points
+
+## 3.4 Gamification Hub
+
+### 3.4.1 SpinWheel
+
+  • SVG wheel, 6 segments ($3, $5, $10, Try Again, One More Spin, 2x Booster) 
+    with weights from gameConfig
+  • Segment colors from aurora palette, radial dividers, center hub with logo
+  • Pointer at 12 o'clock (gold triangle)
+  • Wheel tilts on hover (rotateX 5°, 3D depth)
+  • Spin button below: circular, gold gradient, glow, disabled on cooldown
+  • Cooldown indicator: circular progress ring around button (SVG 
+    strokeDashoffset animation) — live countdown "Next spin in 27s"
+  • On spin: 5+ full rotations + landing segment, cubic-bezier [0.2, 0.9, 0.2, 1], 4000ms
+  • Tick sound as segments pass pointer (audio.playTick() at varying rate)
+  • Haptic on stop
+  • Result: prize credited instantly, celebration toast, confetti, audio.playWin()
+
+### 3.4.2 WhackAMole — "Stage Crasher"
+
+  • 3×3 glass grid, 30-second rounds
+  • Targets: amp icon, randomly pop in cells every 400–800ms, stay 1200–1800ms
+  • Targets pop forward in 3D space (scale 0→1 with translateZ)
+  • On hit: spring scale-in, particle burst, +points float, audio.playCoin(combo), 
+    haptics.tap()
+  • Combo system: consecutive hits build combo; ≥5 = 2× points, ≥10 = 3×
+  • Miss tap: combo resets to 0, audio.playError()
+  • End screen: glass modal with hits, best combo, total earned → "Play Again" 
+    + "Cash Out" buttons
+  • Rewards credit immediately to balance
+  • Live timer with progress bar showing time remaining
+
+## 3.5 Events & Volunteering
+
+Event cards (rich glass cards):
+  • Full-bleed hero image with parallax on hover (scale 1.05, image translate)
+  • Date badge (glass chip, top-left): "JUN 14"
+  • Title (Bebas Neue), venue, city
+  • Setlist preview: row of chips (Bawitdaba, Cowboy, Picture)
+  • Ticket CTA: "Get Tickets" → external URL
+  • Hover: image zooms, card lifts, glow appears, 3D tilt
+
+Volunteer Slider — MAGNETIC:
+  • Custom slider (NOT native range input)
+  • Track: glass, 8px tall, rounded-full
+  • Fill: aurora gradient (gold → crimson), animated
+  • Thumb: circular 28px, glass, gold border, glowing, magnetic snap to 
+    increments (0..10)
+  • On drag: audio.playTick(), haptics.tap(), thumb scales 1.2
+  • Live: "Pledge X events" updates with roll-up
+  • Rewards per pledge: 10 Rock Points + 1 merch credit
+  • Full slide (10): unlock "Super Fan" badge with celebration
+
+## 3.6 Trending Music & News
+
+Song cards:
+  • Album art (rounded, glass frame, hover zoom)
+  • Title (Bebas Neue), album, duration
+  • "Trending" badge with pulsing red dot if trending
+  • Play button: circular, gold, glow
+  • On play: SIMULATED WAVEFORM (animated bars) + Web Audio synth preview 
+    (2–3 seconds abstract tones)
+  • Progress bar: glass, gold fill, animated
+  • Pause/play toggle with animation
+
+News feed:
+  • Updates from admin CMS
+  • Each: icon, title, body, timestamp
+  • Entry animation, hover lift
+
+## 3.7 Community Lounge & Smart Support
+
+### 3.7.1 CommunityLounge
+
+  • Real-time style chat feed
+  • Messages: glass bubbles, avatar (circular, initial if no image), name, 
+    timestamp, message
+  • Own messages: right-aligned, gold-tinted glass
+  • Auto-scroll to bottom on new message (smooth)
+  • Input: glass field with send button, focus glow
+  • New member join → auto welcome message from "Kid Rock Nation"
+  • "RockBot" responds contextually: keywords like "tour", "Detroit", 
+    "Bawitdaba", "music", "concert" → themed replies
+  • "support" or "withdrawal" mentioned → RockBot replies: "Sounds like you 
+    need support! Tap the Support tab to chat with our team." + auto-suggest
+
+### 3.7.2 SupportChat — SMART BOT + ADMIN ESCALATION
+
+CRITICAL: The bot must be INTELLIGENT. No canned responses.
+
+FAQ knowledge base (detect keywords, respond with rich answers):
+  • "How do I earn?" → "You can earn Rock Points and cash in multiple ways: 
+    Tap-to-Earn mini-game, Spin the Wheel, Stage Crasher, event volunteering, 
+    and daily activity bonuses. Every $1 earned = 1 Rock Point. Points unlock 
+    tier upgrades!"
+  • "How do tiers work?" → "Tiers unlock as you earn Rock Points: Rookie (0) 
+    → Backstage (400) → VIP (1,500) → Legend (5,000). Higher tiers unlock 
+    bigger bonuses, exclusive merch credits, and priority withdrawals."
+  • "Withdrawal minimum?" / "How to withdraw?" → "Withdrawals require a 
+    minimum balance of $10,000.00. Once you reach the threshold, you can 
+    request a withdrawal via Bank Account or Payout Card. Requests are 
+    reviewed by our team within 24 hours."
+  • "Games" / "How to play" → list games and their rewards
+  • "Volunteer" / "Events" → explain volunteering and rewards
+  • "Membership" / "Benefits" → list benefits
+  • "Profile" / "Settings" → how to edit
+  • "Contact admin" / "Talk to human" → escalate
+
+ESCALATION (critical keywords: withdraw, payout, money, declined, not received, 
+account, hacked, bug, error, refund, issue, problem, help me, urgent, locked):
+  → "I understand this is important to you. I've escalated this to a live 
+     representative. A team member will respond shortly — you'll get a 
+     notification as soon as they reply. You can also continue describing 
+     your issue here so we have full context."
+
+Bot behavior:
+  • Typing indicator: 3 bouncing dots for 800–1500ms before response
+  • Message appears with spring fade-in
+  • Persists in thread (visible to admin)
+  • Admin replies (from Admin Support Desk) appear INSTANTLY in user's chat 
+    + trigger notification
+  • Fallback (no FAQ match, no escalation keyword): "That's a great question! 
+    I'm not sure I have a complete answer — would you like me to connect you 
+    with a live representative? They can help with anything specific."
+
+## 3.8 Wallet & Withdrawals — THE $10,000 GATE
+
+CRITICAL: MIN_WITHDRAWAL = 10000 (hard-coded constant, non-bypassable).
+
+Wallet page:
+  • Balance hero card with animated border + glow + count-up
+  • PROGRESS BAR TO $10,000:
+      - Glass track, aurora gradient fill
+      - Shows "$X,XXX.XX / $10,000.00" and "$Y.YY remaining"
+      - Fill animates smoothly on change
+      - When ≥ threshold: bar is full + "Eligible" chip with gold glow
+  • WITHDRAW BUTTON:
+      - Disabled (grayed) when balance < $10,000, tooltip: "Reach $10,000.00 
+        to unlock withdrawals"
+      - Enabled when eligible: magnetic gold button with glow
+  • PAYOUT METHODS MANAGER:
+      - List of saved Bank Accounts / Payout Cards
+      - Add new: glass form with Bank Name + Account Number (masked) OR 
+        Card Number + Expiry
+      - Delete with confirm dialog
+      - Select default method (radio + glow highlight)
+  • WITHDRAWAL REQUEST FLOW:
+      1. Click Withdraw → modal opens
+      2. Amount input (defaults to min(balance, 10000), max = balance, 
+         min = $10,000)
+      3. Select payout method
+      4. Confirm → request created with status: "pending", balance deducted, 
+         transaction logged
+      5. Toast: "Withdrawal request submitted. We'll notify you within 24 hours."
+  • TRANSACTION HISTORY: all transactions with type icon, description, 
+    amount, timestamp
+  • WITHDRAWAL HISTORY: all withdrawal requests with status chip 
+    (pending/approved/declined), amount, date, admin reason if declined
+
+Admin side: approve/decline with reason → INSTANT user notification + status 
+update + balance adjustment (if declined, balance refunded).
+
+## 3.9 Profile & Settings
+
+  • Avatar upload: click avatar → file input → canvas crop to square → 
+    instant preview (persisted as data URL)
+  • Display name, bio, location: editable inline with glass inputs, save 
+    button appears when dirty
+  • Notification preferences: toggles (Notifications, Newsletter, Sounds, 
+    Haptics) — instant effect
+  • Tier progress card: current tier, points to next tier, progress bar
+  • Danger zone: Sign Out (with confirm dialog)
+
+## 3.10 Notifications System
+
+Toast stack:
+  • Top-right (desktop), top-center (mobile)
+  • Liquid glass, colored left border by type (success gold, error crimson, 
+    info cyan)
+  • Auto-dismiss 3500ms with progress bar, hover pauses
+  • Stack: newest on top, max 4 visible
+  • Slide in from right, slide out on dismiss
+
+NotificationBell (header):
+  • Bell icon + unread count badge (crimson, pulsing if >0)
+  • Click → dropdown panel (glass, 380px wide, max 400px tall, scrollable):
+      - Header: "Notifications" + "Mark all read" button
+      - List: last 30 notifications, each with icon, text, timestamp, unread 
+        dot (gold)
+      - Empty state: "All caught up!"
+  • Real-time updates: new notifications appear instantly
+
+Notification triggers (ALL must create a notification):
+  • Withdrawal approved / declined (with reason)
+  • Admin reply to support ticket
+  • Tier upgrade
+  • Booster activated
+  • Welcome bonus credited
+  • Admin balance adjustment
+  • Support escalation
+
+## 3.11 Audio System — Web Audio API, No External Files
+
+All sounds SYNTHESIZED via OscillatorNode + GainNode.
+
+Required sounds:
+  • playCoin(combo) — rising pitch with combo (triangle wave + sine overtone)
+  • playWin() — 3-note arpeggio (523Hz → 659Hz → 784Hz)
+  • playError() — short dissonant buzz (sawtooth 180Hz)
+  • playClick() — subtle UI tick (square 1200Hz, 30ms)
+  • playTick() — woodblock-like tick (square 800Hz, 20ms)
+  • playWhoosh() — filtered noise sweep for page transitions
+  • playConfetti() — 4-note celebratory arpeggio (523, 659, 784, 1047Hz)
+
+Global soundEnabled toggle from Profile settings. Respect it everywhere.
+
+## 3.12 Haptics — navigator.vibrate with graceful fallback
+
+Patterns:
+  • tap: [5] — single micro-pulse
+  • combo: [10] — build pulse
+  • booster: [30, 20, 30] — double pulse (activation)
+  • win: [50, 30, 50, 30, 50] — triple pulse
+  • error: [100] — single longer
+  • select: [8] — selection tick
+
+Respect hapticsEnabled preference. Silently no-op if unsupported.
+
+═══════════════════════════════════════════════════════════════════════════
+# 4. ADMIN CMS — PRODUCTION BACK-OFFICE
+
+Access: TRIPLE-CLICK the app logo (within 600ms window) → Admin Login modal opens.
+
+PRODUCTION AUTH NOTE: Credentials Admin / Admin111 are used here as a 
+client-side gate. Include this code comment at the auth check location:
+  // PRODUCTION INTEGRATION POINT: Replace this client-side gate with 
+  // server-side RBAC + hashed credentials + session tokens before deployment. 
+  // Intended backend: Firebase Auth with custom claims, or Supabase RLS 
+  // with admin role. This client check exists solely to gate the UI.
+
+Admin shell: full-screen dark interface with:
+  • Left glass sidebar (Users, Withdrawals, CMS, Support)
+  • Top bar with "Exit Admin" button (returns to user view)
+
+## 4.1 User Manager
+  • Table/cards: all users with avatar, name, email, status chip, tier, balance
+  • Actions:
+      - Approve (if pending) → credits $10 welcome bonus, sends notification
+      - Decline (with reason) → notifies user
+      - Edit (modal: name, email, balance, points, tier) → instant sync
+      - Delete (with confirm)
+  • Global settings: Auto-approve new signups toggle (with confirm)
+
+## 4.2 Withdrawal Manager
+  • Tabs: Pending / History
+  • Pending list: user, amount, method, details, timestamp
+  • Actions:
+      - Approve → completes → user notified → audio.playWin()
+      - Decline → opens modal for reason → balance refunded → user notified 
+        with reason
+  • History: resolved requests with status, reason, timestamp
+
+## 4.3 CMS Manager
+Sub-tabs:
+  • Banners: CRUD (title, subtitle, image URL, CTA) — instant hero update
+  • Events: CRUD (title, venue, city, date, image, setlist CSV, tickets URL) 
+    — instant events page update
+  • Songs: CRUD (title, album, duration, cover, trending flag) — instant music 
+    page update
+  • Game Config: edit spin segments (label, value, weight), spin cooldown ms, 
+    whack duration ms — instant game update
+
+## 4.4 Support Desk
+  • List of threads: user avatar, name, last message preview, unread badge, 
+    timestamp
+  • Click thread → chat view:
+      - Messages from user (left) and admin (right)
+      - Admin reply field: text input + send button
+      - Sending: appends message, notifies user INSTANTLY, marks read
+  • Unread count decrements when admin opens thread
+
+ALL ADMIN ACTIONS sync LIVE to the user's view via shared context. Zero 
+refresh. Zero polling delay.
+
+═══════════════════════════════════════════════════════════════════════════
+# 5. ENGAGEMENT LOOPS
+
+  1. Daily login streak — increments per session, multiplier bonus 
+     (1.0× → 2.0× at streak 7)
+  2. Daily Tap-to-Earn quota — encourages return visits
+  3. Tier progression — always-visible progress bar
+  4. Exclusive benefits — locked cards unlock at thresholds (blur + lock icon, 
+     "Unlock at 1,500 pts")
+  5. Event volunteering badges — collectible, shown on profile
+  6. Push-style notifications — every admin action triggers user notification 
+     with sound
+  7. Celebration moments — tier upgrades, large wins, streak milestones trigger 
+     confetti + sound + haptic
+  8. Merch credits — separate counter, shown on profile
+  9. VIP early access — VIP/Legend unlock special event badges
+
+═══════════════════════════════════════════════════════════════════════════
+# 6. SEED DATA (Rich, Realistic, Alive on First Load)
+
+  • 3+ banners (tour announcements, merch drops, exclusive updates)
+  • 4+ events (Detroit Homecoming, Nashville Rock Fest, LA Sunset Sessions, 
+    Chicago Blowout) — each with venue, city, date, image, setlist
+  • 6+ songs (Bawitdaba, Cowboy, Picture, All Summer Long, American Badass, 
+    So Hott) — with album, duration, cover, trending flag
+  • 2+ sample users:
+      - One active user with balance (~$247.83), Rock Points (~1,820, VIP tier), 
+        streak 5, sample transaction history
+      - One pending user waiting for approval
+  • Welcome chat messages from "Kid Rock Nation" + 3 sample fan messages
+  • Default game config (6 spin segments, weights, cooldowns)
+  • Default benefits list
+  • Default payout methods for the active user
+
+═══════════════════════════════════════════════════════════════════════════
+# 7. DELIVERY PROTOCOL
+
+Output complete, runnable files in THIS EXACT ORDER. No truncation. No 
+placeholders. No "similar to above." Every file must be runnable as-is.
+
+  BATCH 1 — Foundation:
+    1. package.json (react, react-dom, typescript, tailwindcss, framer-motion, 
+       lucide-react; scripts: dev, build)
+    2. tailwind.config.js (custom colors, fonts, animations)
+    3. src/index.css (aurora bg, glow-border, glass, scrollbars, font imports, 
+       reduced-motion)
+    4. index.html (Google Fonts links)
+    5. src/types/index.ts (all interfaces)
+    6. src/services/storage.ts (repo + seed data)
+    7. src/services/audio.ts (AudioEngine)
+    8. src/services/haptics.ts (haptics object)
+    9. src/services/intelligence.ts (bot KB + escalation)
+   10. src/context/AppContext.tsx (full state + all actions)
+
+  BATCH 2 — UI Components:
+   11. src/components/ui/AuroraBackground.tsx
+   12. src/components/ui/GlowBorder.tsx
+   13. src/components/ui/GlassCard.tsx
+   14. src/components/ui/Button.tsx
+   15. src/components/ui/Modal.tsx
+   16. src/components/ui/ConfirmDialog.tsx
+   17. src/components/ui/Toast.tsx
+   18. src/components/ui/ProgressBar.tsx
+   19. src/components/ui/Chip.tsx
+   20. src/components/ui/EmptyState.tsx
+   21. src/components/ui/Skeleton.tsx
+   22. src/components/ui/CountUp.tsx
+   23. src/components/ui/Tooltip.tsx
+
+  BATCH 3 — Feature Components:
+   24. src/components/features/MembershipCard3D.tsx
+   25. src/components/features/TapToEarn.tsx
+   26. src/components/features/SpinWheel.tsx
+   27. src/components/features/WhackAMole.tsx
+   28. src/components/features/HeroCarousel.tsx
+   29. src/components/features/VolunteerSlider.tsx
+   30. src/components/features/NotificationBell.tsx
+   31. src/components/features/CommunityLounge.tsx
+   32. src/components/features/SupportChat.tsx
+   33. src/components/features/TierProgressCard.tsx
+   34. src/components/features/QuickStats.tsx
+   35. src/components/features/ActivityFeed.tsx
+   36. src/components/features/BenefitCard.tsx
+
+  BATCH 4 — Admin Components:
+   37. src/components/admin/AdminShell.tsx
+   38. src/components/admin/AdminLogin.tsx
+   39. src/components/admin/UserManager.tsx
+   40. src/components/admin/WithdrawalManager.tsx
+   41. src/components/admin/CMSManager.tsx
+   42. src/components/admin/SupportDesk.tsx
+
+  BATCH 5 — Pages + Root:
+   43. src/pages/Auth.tsx
+   44. src/pages/Dashboard.tsx
+   45. src/pages/Games.tsx
+   46. src/pages/Events.tsx
+   47. src/pages/Music.tsx
+   48. src/pages/Chat.tsx
+   49. src/pages/Wallet.tsx
+   50. src/pages/Profile.tsx
+   51. src/App.tsx
+   52. src/main.tsx
+
+FOR EACH FILE:
+  • Output the complete path
+  • Output the complete, runnable code
+  • Do not abbreviate. Do not say "similar to above." Do not skip.
+
+If output truncates, STOP after finishing the current file. Resume on the 
+next "continue" prompt exactly where you left off.
+
+═══════════════════════════════════════════════════════════════════════════
+# 8. SELF-REVIEW GATE (MANDATORY BEFORE FINAL OUTPUT)
+
+Before you declare the build complete, audit your output against this list. 
+If any item fails, FIX IT before outputting.
+
+## Functional
+  □ Every button triggers its intended action (no dead clicks)
+  □ Every form validates, submits, and persists
+  □ Every flow completes end-to-end (sign up → approve → earn → withdraw → 
+     resolve → notify → reflect)
+  □ Every game credits rewards to unified balance in real time
+  □ Every admin action reflects in user's live view in the SAME render cycle
+  □ Every edge case has a designed response (empty balance, no payout methods, 
+     declined withdrawal, failed upload, pending account)
+
+## Visual & 3D
+  □ Every page has the living aurora background (4 layers, parallax depth)
+  □ Every premium card has the animated conic border (border-only, no bleed)
+  □ Membership card has 3D tilt + sheen + layered translateZ depth
+  □ Hero banners have parallax depth
+  □ Modals have 3D entrance (scale + rotateX + y)
+  □ Game elements exist in 3D space (spin wheel tilt, whack targets z-pop, 
+     tap emblem depth breath)
+  □ Particle systems render with z-depth variance
+  □ Navigation has spatial depth (active floats forward)
+  □ All 3D effects flatten to 2D under prefers-reduced-motion
+
+## Motion & Feedback
+  □ Every balance/point change animates with roll-up + float + pulse + sound
+  □ Tap-to-Earn has particle burst + shockwave + float number + recoil + combo
+  □ Booster system activates at ≥15 taps in 1s, lasts 8s, shows countdown
+  □ SpinWheel has physics rotation + tick sounds + cooldown ring + prize credit
+  □ WhackAMole has combo system + timer + end screen + immediate credit
+  □ Volunteer slider is magnetic (custom, not native) with haptic ticks
+  □ Support bot answers FAQs intelligently + escalates critical keywords
+  □ $10,000 withdrawal gate is enforced + disabled tooltip + progress bar
+  □ Notifications: toast + bell + dropdown + mark-all-read + unread count
+  □ Sounds: all 7 required sounds exist and are wired
+  □ Haptics: all 6 patterns exist and are wired
+
+## Content & Polish
+  □ Rich seed data present (no "User 1", "Item 1", etc.)
+  □ Admin login works (triple-click logo, Admin/Admin111)
+  □ All 52 files delivered in the specified batches
+  □ Zero TypeScript errors (strict mode)
+  □ Mobile bottom nav + desktop left rail both work
+  □ Reduced-motion CSS exists and freezes heavy animations
+  □ Every hover/tap/focus/disabled/loading state has visible feedback
+  □ Every empty state has icon + message + CTA
+  □ Every modal has backdrop blur + focus trap + ESC close + click-outside
+  □ Every confirm dialog is custom (no browser alert/confirm)
+  □ Complete files only — no placeholders, no "// TODO" (except documented 
+     production auth integration point), no "...", no "similar to above"
+  □ Zero occurrences of "demo" in UI, comments, or code
+
+If you've verified all 42 items: proceed to output.
+If any item fails: fix, then output.
+
+═══════════════════════════════════════════════════════════════════════════
+# FINAL INSTRUCTION
+
+You are shipping a production flagship. Every pixel, every animation, every 
+gradient, every word of copy matters. The user who opens this app should 
+think: "This is a real, live product — who built this?"
+
+Not a prototype. Not a template. Not a mock. A production application.
+
+Begin. Ship the entire app, batch by batch, complete files only.
+═══════════════════════════════════════════════════════════════════════════

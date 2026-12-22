@@ -1,0 +1,6 @@
+{
+  "name": "Stephan Eicher — The Official Circle, Tours & Community",
+  "description": "Stephan Eicher — Official tour schedule, backstage gallery, acoustic soundchecks, volunteer rewards, and interactive member studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
