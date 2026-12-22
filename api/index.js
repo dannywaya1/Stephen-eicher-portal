@@ -1,3 +1,7 @@
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
 let cachedApp = null;
 let loadError = null;
 
@@ -5,7 +9,16 @@ function getApp() {
   if (cachedApp) return cachedApp;
   if (loadError) throw loadError;
   try {
-    const mod = require('./_server.cjs');
+    let mod;
+    try {
+      mod = require('./_server.cjs');
+    } catch (relativeErr) {
+      if (relativeErr && relativeErr.code === 'MODULE_NOT_FOUND') {
+        mod = require(path.join(process.cwd(), 'api', '_server.cjs'));
+      } else {
+        throw relativeErr;
+      }
+    }
     cachedApp = mod && (mod.default || mod.app || mod);
     if (typeof cachedApp !== 'function') {
       throw new Error('Server bundle did not export an Express application.');
@@ -17,7 +30,7 @@ function getApp() {
   }
 }
 
-module.exports = function handler(req, res) {
+export default function handler(req, res) {
   try {
     const app = getApp();
     return app(req, res);
@@ -38,4 +51,4 @@ module.exports = function handler(req, res) {
       );
     }
   }
-};
+}
